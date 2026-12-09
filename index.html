@@ -112,6 +112,7 @@ input.f.w5{width:5.5em}input.f.w6{width:6.5em}input.f.w8{width:8.5em}input.f.w10
 .lvhead{display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap}
 .unitgrid td,.unitgrid th{text-align:center;padding:3px}.unitgrid td:first-child,.unitgrid th:first-child{text-align:left}
 @media print{
+  @page{size:A4 landscape;margin:10mm}.strip{padding:4px 8px;border-bottom-width:4px}.brand .em{height:40px}.brand .wm{height:28px}.rep .head{margin-bottom:8px}.rep .head p{font-size:11px}.rep>.box,.rep>.two{margin-bottom:10px!important}.rep>.box{break-inside:auto}.rep>.box.figbox{break-inside:avoid}.rep .row{padding:3px 0}.rep .two{grid-template-columns:1fr 1fr!important}.lt td,.lt th{font-size:10px;padding:3px 4px}.lt tr{break-inside:avoid}.head .big{font-size:24px}.fig{height:430px!important}
   .strip .tools,.rail,.noprint{display:none!important}.shell{display:block}main{padding:0;max-width:none}
   .box{break-inside:avoid;border-color:#ccc}body{font-size:12px}.fig{height:520px}
   input.f{border:0;background:none!important;padding:0}
@@ -152,7 +153,7 @@ function parseSec(name) {
   const b = area.match(/Building\s+([A-Z])/i);
   let lv = 'OTHER';
   if (/temporary services/i.test(title)) lv = 'TEMP';
-  else if (/ems|metering/i.test(title)) lv = 'EMS';
+  else if (/\bems\b|metering/i.test(title)) lv = 'EMS';
   else if (/general items/i.test(title)) lv = 'GEN';
   else if (/additional/i.test(title)) lv = 'ADD';
   else if (/cable tray/i.test(title)) lv = 'TRAY';
@@ -411,7 +412,7 @@ const st = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch (
 let S = st.get(KEY) || (SAMPLE ? JSON.parse(JSON.stringify(SAMPLE)) : null), R = null;
 let tab = 'overview', sel = st.get('pc3-sel') || 'C|L4', trade = 'all', mode = window.__mode = 'claimed', aptT = 'A', aptQ = '', schQ = '', schB = 'all', schOnly = '';
 
-const PAGES = [['Claim',[['overview','Overview'],['site','Site view'],['schedule','Claim schedule'],['history','Claim history'],['report','Evidence report']]],
+const PAGES = [['Claim',[['overview','Overview'],['site','Site view'],['schedule','Claim schedule'],['history','Claim history'],['report','Payapps backup report']]],
   ['Spreadsheet tabs',[['design','Design - PM'],['site-est','Site Establishment'],['temps','Temps'],['deck','Deckwork'],['apartments','Apartments'],['submains','Submains - Units'],['light-lower','Lighting - Lower Floors'],['light-towers','Lighting - Towers'],['switchboards','Switchboards'],['infra','Submains - Infrastructure'],['trays','Containment - Trays']]],
   ['Files',[['files','Claim details & files']]]];
 const ALL = PAGES.flatMap(g => g[1]);
@@ -501,7 +502,7 @@ V.overview = () => {
   const chk = R.prev - R.histApproved;
   return head(`Claim ${S.meta.claimNo || ''} – ${S.meta.project || ''}`, `${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) + ' · ' : ''}All amounts ex GST.`, money2(R.this), 'This claim') + claimFigs() +
   `<div class="two"><div class="box"><div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px">${modeChips()}${tradeChips()}</div>${figHtml()}<p class="note noprint">Click any level to open it in Site view.</p></div><div>
-  <div class="box top" style="margin-bottom:18px"><h3>This claim by area</h3>${movedSecs.length ? movedSecs.map(s => `<a class="row" href="#site" data-act="sel" data-k="${s.p.bld}|${s.p.lv}" style="color:inherit;text-decoration:none"><span>${esc(s.name)}</span><b class="num">${money2(s.this)}</b></a>`).join('') + `<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div>` : '<p class="mute" style="margin:0">Nothing claimed yet this month. Open Site view, pick a level and enter the % complete.</p>'}</div>
+  <div class="box top" style="margin-bottom:18px"><h3>This claim by Payapps section</h3>${movedSecs.length ? movedSecs.map(s => `<a class="row" href="#site" data-act="sel" data-k="${s.p.bld}|${s.p.lv}" style="color:inherit;text-decoration:none"><span>${esc(s.name)}</span><b class="num">${money2(s.this)}</b></a>`).join('') + `<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div>` : '<p class="mute" style="margin:0">Nothing claimed yet this month. Open Site view, pick a level and enter the % complete.</p>'}</div>
   <div class="box ${R.flags.length ? 'warn' : 'top'}" style="margin-bottom:18px"><h3>Checks</h3>
   <div class="row"><span>Previously approved lines add up to PC1–${esc(lastPc())} approved</span>${Math.abs(chk) < 0.01 ? '<span class="pill ok">Matches</span>' : `<span class="pill bad">Out by ${money2(chk)}</span>`}</div>
   <div class="row"><span>Claimed % matches the workings</span>${R.flags.filter(x => x.flag === 'work').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag === 'work').length} to check</a>` : '<span class="pill ok">All match</span>'}</div>
@@ -606,15 +607,38 @@ V.history = () => {
 
 V.report = () => {
   FIG = 1;
-  const byLv = {}; R.moved.forEach(x => { const k = (x.sec.bld || '') + '|' + x.sec.lv; (byLv[k] = byLv[k] || []).push(x); });
-  const order = levelOrder();
-  const out = head(`Progress claim ${S.meta.claimNo} – evidence`, `${esc(S.meta.project)} · ${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) : ''}. All amounts ex GST. Claimed amounts are cumulative; this claim is the claimed amount less what was previously approved.`, money2(R.this), 'This claim') +
-  `<p class="noprint"><button class="btn pri" data-act="print">Print or save as PDF</button></p>` + claimFigs() +
-  `<div class="box" style="margin-bottom:18px"><h3>Where this claim is</h3>${figHtml()}</div>
-  <div class="box" style="margin-bottom:18px"><h3>Lines claimed this month</h3>${R.moved.length ? `<table><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">Now</th><th class="num">This claim</th></tr></thead><tbody>${order.filter(k => byLv[k]).map(k => { const [b, lv] = k.split('|'); return `<tr class="grp"><td colspan="5">${esc(lvLabel(b, lv))}</td><td class="num">${money2(byLv[k].reduce((a, x) => a + x.this, 0))}</td></tr>` + byLv[k].map(x => `<tr><td class="mute" style="font-size:12px">${lineRef(x)}</td><td>${esc(x.line.desc)}${x.work ? `<div class="mute" style="font-size:12px">Workings: ${pcn(x.work.pctR)} – ${esc(x.work.how)}</div>` : ''}${x.line.note ? `<div style="font-size:12px">Note: ${esc(x.line.note)}</div>` : ''}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}</td><td class="num">${pcn(x.pct)}</td><td class="num">${money2(x.this)}</td></tr>`).join(''); }).join('')}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.this)}</td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
-  ${R.flags.length ? `<div class="box warn" style="margin-bottom:18px"><h3>Items to check before submitting</h3>${R.flags.map(x => `<div class="row"><span>${lineRef(x)} ${esc(x.secName)} – ${esc(x.line.desc)}</span><span>${x.flag === 'work' ? `Claimed ${pcn(x.pct)}, workings ${pcn(x.work.pctR)}` : x.flag === 'over' ? 'Over 100%' : 'Below previously approved'}</span></div>`).join('')}</div>` : ''}
-  <div class="box"><h3>Claims so far</h3>${histBars()}</div>`;
-  return out;
+  const byLv = {}; R.moved.forEach(x => { (byLv[x.si] = byLv[x.si] || []).push(x); });
+  const order = Object.keys(byLv).map(Number).sort((a, b) => a - b);
+  const secT = si => esc(S.claim.secs[si].name);
+  const lastNo = lastPc().replace(/^PC/, ''), prevLbl = S.claim.hist.length ? `PC1–PC${lastNo}` : 'previous claims';
+  const pay = S.meta.payapps === '' || S.meta.payapps == null ? null : +S.meta.payapps;
+  const dPay = pay == null ? null : Math.round((pay - R.this) * 100) / 100;
+  const basis = x => {
+    if (x.work) return { txt: `${esc(x.work.how)} = <b>${pcn(x.work.pctR)}</b>`, ok: x.flag !== 'work' };
+    if (x.trade === 'deck' && x.pct >= 100) return { txt: 'Deck complete – ticked on the Deckwork tab', ok: true };
+    if (x.line.note) return { txt: 'See note', ok: true };
+    return { txt: '<span class="mute">No workings – add a note</span>', ok: null };
+  };
+  const status = (x, b) => b.ok === true ? '<span class="pill ok">Supported</span>' : b.ok === false ? `<span class="pill bad">Workings ${pcn(x.work.pctR)}</span>` : '<span class="pill new">Note needed</span>';
+  const nOk = R.moved.filter(x => basis(x).ok === true).length, nBad = R.moved.filter(x => basis(x).ok === false).length, nNote = R.moved.length - nOk - nBad;
+  const rows = order.map(k => { const L = byLv[k];
+    return `<tr class="grp"><td colspan="7">${secT(k)}</td><td class="num">${money2(L.reduce((a, x) => a + x.this, 0))}</td><td></td></tr>` + L.map(x => { const bs = basis(x); return `<tr><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}<br><small class="mute">${money2(x.prev)}</small></td><td class="num"><b>${pcn(x.pct)}</b></td><td class="num">${money2(x.claimed)}</td><td class="num">${pcn(Math.round((x.pct - x.prevPct) * 100) / 100)}</td><td class="num"><b>${money2(x.this)}</b></td><td style="font-size:12px;min-width:220px">${status(x, bs)}<div>${bs.txt}</div>${x.line.note ? `<div><b>Note:</b> ${esc(x.line.note)}</div>` : ''}</td></tr>`; }).join(''); }).join('');
+  return `<div class="rep">` + head(`Payapps claim backup – Progress Claim ${esc(S.meta.claimNo)}`, `${esc(S.meta.project)} · ${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) + ' · ' : ''}Prepared by Oxford Electrical Group. All amounts ex GST. Each % below is the cumulative % complete entered against the same item in Payapps.`, money2(R.this), 'This claim') +
+  `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)">Total this claim as entered in Payapps (ex GST)${f('meta.payapps', 'money', 'w10')}</label><button class="btn pri" data-act="print">Print or save as PDF</button><span class="note" style="margin:0">Type the Payapps total after you enter the claim there; the report then shows whether the two agree.</span></div>
+  <div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="box top"><h3>Reconciliation – app and Payapps</h3><table><thead><tr><th></th><th class="num">App</th><th class="num">Payapps</th></tr></thead><tbody>
+  <tr><td>Revised contract</td><td class="num">${money2(R.revised)}</td><td class="num mute">–</td></tr>
+  <tr><td>Claimed to date</td><td class="num">${money2(R.claimed)}</td><td class="num">${pay == null ? '–' : money2(R.prev + pay)}</td></tr>
+  <tr><td>Less previously approved (${esc(prevLbl)})</td><td class="num">${money2(R.prev)}</td><td class="num">${money2(R.histApproved)}</td></tr>
+  <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td><td class="num">${pay == null ? '<span class="mute">not entered</span>' : money2(pay)}</td></tr>
+  <tr><td>Retention ${pcn(R.retPct)}</td><td class="num">${money2(-R.ret)}</td><td class="num">${pay == null ? '–' : money2(-Math.round(pay * R.retPct) / 100)}</td></tr>
+  <tr><td>This claim less retention</td><td class="num">${money2(R.net)}</td><td class="num">${pay == null ? '–' : money2(pay - Math.round(pay * R.retPct) / 100)}</td></tr></tbody></table>
+  <div class="row" style="margin-top:8px"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div>
+  <div class="row"><span>App and Payapps this claim</span>${dPay == null ? '<span class="pill new">Payapps total not entered</span>' : Math.abs(dPay) < 0.005 ? '<span class="pill ok">Agree</span>' : Math.abs(dPay) <= 0.05 ? `<span class="pill ok">Agree (rounding ${money2(dPay)})</span>` : `<span class="pill bad">Differ by ${money2(dPay)}</span>`}</div>
+  <div class="row"><span>Lines claimed this month</span><span>${R.moved.length} · <span class="pill ok">${nOk} supported</span> ${nBad ? `<span class="pill bad">${nBad} differ from workings</span>` : ''} ${nNote ? `<span class="pill new">${nNote} need a note</span>` : ''}</span></div></div>
+  <div class="box top"><h3>This claim by Payapps section</h3>${order.map(k => { return `<div class="row"><span>${secT(k)}</span><span class="num">${money2(byLv[k].reduce((a, x) => a + x.this, 0))}</span></div>`; }).join('')}<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div></div></div>
+  <div class="box figbox" style="margin-bottom:18px"><h3>Where this claim is on site</h3>${figHtml()}</div>
+  <div class="box" style="margin-bottom:18px"><h3>Line by line – as entered in Payapps</h3>${R.moved.length ? `<table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">Now (Payapps %)</th><th class="num">Claimed to date</th><th class="num">Movement</th><th class="num">This claim</th><th>Basis on site</th></tr></thead><tbody>${rows}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.claimed)}</td><td></td><td class="num">${money2(R.this)}</td><td></td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
+  <div class="box"><h3>Sign-off</h3><div class="grid" style="margin:0"><div><div class="row"><span>Prepared by</span><span>Project manager, Oxford Electrical Group</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div><div><div class="row"><span>Site check by</span><span>Site manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div></div></div></div>`;
 };
 
 // ---- spreadsheet tabs ----

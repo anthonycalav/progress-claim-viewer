@@ -31,7 +31,7 @@ function parseSec(name) {
   const b = area.match(/Building\s+([A-Z])/i);
   let lv = 'OTHER';
   if (/temporary services/i.test(title)) lv = 'TEMP';
-  else if (/ems|metering/i.test(title)) lv = 'EMS';
+  else if (/\bems\b|metering/i.test(title)) lv = 'EMS';
   else if (/general items/i.test(title)) lv = 'GEN';
   else if (/additional/i.test(title)) lv = 'ADD';
   else if (/cable tray/i.test(title)) lv = 'TRAY';
