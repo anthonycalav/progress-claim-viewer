@@ -108,7 +108,7 @@ input.f.w5{width:5.5em}input.f.w6{width:6.5em}input.f.w8{width:8.5em}input.f.w10
 .tiles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .tile{border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:var(--bg);cursor:pointer;font-size:12px;text-align:left;min-width:120px}
 .tile b{display:block;font-size:13px}.tile .bar{margin-top:4px;height:6px}.tile.moved{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}.tile[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
-.panel{}.two.sv>.box{position:sticky;top:12px}.two.sv{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}@media(max-width:1100px){.two.sv{grid-template-columns:minmax(0,1fr)}.two.sv>.box{position:static}}.meta{font-size:12px;color:var(--mute);margin-top:2px}
+.panel{}.sechead{all:unset;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;width:100%;padding:12px 16px;cursor:pointer}.sechead:hover{background:var(--zone)}.sechead:focus-visible{outline:3px solid var(--cob)}.sechead .tw{color:var(--cob);width:1em}.sechead .nm{flex:1 1 320px;font-weight:600}.sechead .sm{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}.sechead .sm b{color:var(--ink)}.two.sv>.box{position:sticky;top:12px}.two.sv{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}@media(max-width:1100px){.two.sv{grid-template-columns:minmax(0,1fr)}.two.sv>.box{position:static}}.meta{font-size:12px;color:var(--mute);margin-top:2px}
 .lvhead{display:flex;justify-content:space-between;gap:10px;align-items:start;flex-wrap:wrap}
 .unitgrid td,.unitgrid th{text-align:center;padding:3px}.unitgrid td:first-child,.unitgrid th:first-child{text-align:left}
 @media print{
@@ -368,9 +368,12 @@ function calc(S) {
     sec.lines.forEach((l, li) => {
       const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev), th = r2(claimed - prev);
       const wk = work(p, l); let flag = '';
-      if (wk) { const wp = Math.round(wk.pct * 10000) / 100; wk.pctR = wp; if (Math.abs(wp - num(l.pct)) >= 0.005) flag = 'work'; }
-      if (num(l.pct) > 100) flag = 'over'; else if (th < -0.005) flag = 'neg';
-      const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag };
+      if (wk) wk.pctR = Math.round(wk.pct * 10000) / 100;
+      // done on site: from the workings where a tab supports the line, otherwise as typed against the line
+      const done = wk ? wk.pctR : (l.act !== '' && l.act != null && isFinite(+l.act) ? Math.round(+l.act * 100) / 100 : null);
+      if (num(l.pct) > 100) flag = 'over100'; else if (th < -0.005) flag = 'neg'; else if (done != null && num(l.pct) > done + 0.005) flag = 'over';
+      const doneEff = done == null ? num(l.pct) : done, doneVal = r2(num(l.sum) * doneEff / 100);
+      const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag, done, doneEff, doneVal, held: Math.max(0, r2(doneVal - claimed)) };
       R.lines.push(x); if (flag) R.flags.push(x);
       T.sum += x.sum; T.claimed += claimed; T.prev += prev; T.this += th;
       const key = (p.bld || '') + '|' + p.lv; const L = R.levels[key] || (R.levels[key] = { bld: p.bld, lv: p.lv, sum: 0, claimed: 0, prev: 0, this: 0, trades: {} });
@@ -390,6 +393,7 @@ function calc(S) {
   R.histApproved = r2(S.claim.hist.reduce((a, h) => a + num(h.approved), 0));
   R.histRet = r2(S.claim.hist.reduce((a, h) => a + num(h.approved) * num(h.ret) / 100, 0));
   R.moved = R.lines.filter(x => Math.abs(x.this) >= 0.005);
+  R.held = r2(R.lines.reduce((s, x) => s + x.held, 0)); R.doneVal = r2(R.lines.reduce((s, x) => s + Math.max(x.doneVal, x.claimed), 0));
   return R;
 }
 function pcTxt(f) { return (Math.round((+f || 0) * 10000) / 100) + '%'; }
@@ -410,9 +414,10 @@ const pcn = x => (Math.round((+x || 0) * 100) / 100) + '%';       // already %
 const bar = p => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, +p || 0)) * 100}%"></i></div>`;
 const st = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 let S = st.get(KEY) || (SAMPLE ? JSON.parse(JSON.stringify(SAMPLE)) : null), R = null;
+let openSec = new Set(st.get('pc3-open') || []), svB = 'all', svOnly = '', internal = !!st.get('pc3-internal');
 let tab = 'overview', sel = st.get('pc3-sel') || 'C|L4', trade = 'all', mode = window.__mode = 'claimed', aptT = 'A', aptQ = '', schQ = '', schB = 'all', schOnly = '';
 
-const PAGES = [['Claim',[['overview','Overview'],['site','Site view'],['schedule','Claim schedule'],['history','Claim history'],['report','Payapps backup report']]],
+const PAGES = [['Claim',[['overview','Overview'],['site','Site View'],['schedule','Claim schedule'],['history','Claim history'],['report','Payapps backup report']]],
   ['Spreadsheet tabs',[['design','Design - PM'],['site-est','Site Establishment'],['temps','Temps'],['deck','Deckwork'],['apartments','Apartments'],['submains','Submains - Units'],['light-lower','Lighting - Lower Floors'],['light-towers','Lighting - Towers'],['switchboards','Switchboards'],['infra','Submains - Infrastructure'],['trays','Containment - Trays']]],
   ['Files',[['files','Claim details & files']]]];
 const ALL = PAGES.flatMap(g => g[1]);
@@ -433,7 +438,7 @@ const ck = (p, label = '') => `<input type="checkbox" class="ck" data-p="${esc(p
 const head = (title, sub, val, valSub) => `<div class="head"><div><h2>${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${val != null ? `<div class="big">${val}<small>${valSub || ''}</small></div>` : ''}</div>`;
 const lineRef = x => `${esc(x.line.id)}`;
 const lvLabel = (b, lv) => b === 'LF' ? 'Lower floors · ' + lvName(lv) : b ? `Building ${b} · ${lvName(lv)}` : lvName(lv);
-function feeds(test){ const L = R.lines.filter(x => x.work && x.work.src === test); if (!L.length) return ''; const tot = L.reduce((a, x) => a + x.sum, 0); const d = L.filter(x => x.flag === 'work').length; return `<p class="feeds">Feeds ${L.length} claim line${L.length > 1 ? 's' : ''} worth ${money(tot)}. ${d ? `<b style="color:var(--badI)">${d} don't match the claimed %.</b> <a href="#schedule" data-act="onlyflags">Show them</a>` : 'All match the claimed %.'}</p>`; }
+function feeds(test){ const L = R.lines.filter(x => x.work && x.work.src === test); if (!L.length) return ''; const tot = L.reduce((a, x) => a + x.sum, 0); const d = L.filter(x => x.flag === 'over').length; return `<p class="feeds">Sets the done-on-site % for ${L.length} claim line${L.length > 1 ? 's' : ''} worth ${money(tot)}. ${d ? `<b style="color:var(--badI)">${d} claimed above the work done.</b> <a href="#schedule" data-act="onlyflags">Show them</a>` : 'No line is claimed above the work done.'}</p>`; }
 
 // ---------------- the building drawing ----------------
 let FIG = null;
@@ -501,12 +506,13 @@ V.overview = () => {
   const movedSecs = R.bySec.filter(s => Math.abs(s.this) >= 0.005);
   const chk = R.prev - R.histApproved;
   return head(`Claim ${S.meta.claimNo || ''} – ${S.meta.project || ''}`, `${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) + ' · ' : ''}All amounts ex GST.`, money2(R.this), 'This claim') + claimFigs() +
-  `<div class="two"><div class="box"><div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px">${modeChips()}${tradeChips()}</div>${figHtml()}<p class="note noprint">Click any level to open it in Site view.</p></div><div>
-  <div class="box top" style="margin-bottom:18px"><h3>This claim by Payapps section</h3>${movedSecs.length ? movedSecs.map(s => `<a class="row" href="#site" data-act="sel" data-k="${s.p.bld}|${s.p.lv}" style="color:inherit;text-decoration:none"><span>${esc(s.name)}</span><b class="num">${money2(s.this)}</b></a>`).join('') + `<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div>` : '<p class="mute" style="margin:0">Nothing claimed yet this month. Open Site view, pick a level and enter the % complete.</p>'}</div>
+  `<div class="two"><div class="box"><div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px">${modeChips()}${tradeChips()}</div>${figHtml()}<p class="note noprint">Click any level to open it in Site View.</p></div><div>
+  <div class="box top" style="margin-bottom:18px"><h3>This claim by Payapps section</h3>${movedSecs.length ? movedSecs.map(s => `<a class="row" href="#site" data-act="sel" data-k="${s.p.bld}|${s.p.lv}" style="color:inherit;text-decoration:none"><span>${esc(s.name)}</span><b class="num">${money2(s.this)}</b></a>`).join('') + `<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div>` : '<p class="mute" style="margin:0">Nothing claimed yet this month. Open Site View and work through the sections.</p>'}</div>
   <div class="box ${R.flags.length ? 'warn' : 'top'}" style="margin-bottom:18px"><h3>Checks</h3>
   <div class="row"><span>Previously approved lines add up to PC1–${esc(lastPc())} approved</span>${Math.abs(chk) < 0.01 ? '<span class="pill ok">Matches</span>' : `<span class="pill bad">Out by ${money2(chk)}</span>`}</div>
-  <div class="row"><span>Claimed % matches the workings</span>${R.flags.filter(x => x.flag === 'work').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag === 'work').length} to check</a>` : '<span class="pill ok">All match</span>'}</div>
-  <div class="row"><span>No line goes backwards or over 100%</span>${R.flags.filter(x => x.flag !== 'work').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag !== 'work').length} to check</a>` : '<span class="pill ok">OK</span>'}</div>
+  <div class="row"><span>Nothing claimed above the work done on site</span>${R.flags.filter(x => x.flag === 'over').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag === 'over').length} to check</a>` : '<span class="pill ok">OK</span>'}</div>
+  <div class="row"><span>No line goes backwards or over 100%</span>${R.flags.filter(x => x.flag !== 'over').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag !== 'over').length} to check</a>` : '<span class="pill ok">OK</span>'}</div>
+  <div class="row"><span>Held back – done on site but not claimed</span><b class="num">${money2(R.held)}</b></div>
   <div class="row"><span>Unit counts match the claim lines</span>${R.lines.some(x => x.work && x.work.warn) ? `<a class="pill new" href="#apartments">${R.lines.filter(x => x.work && x.work.warn && /rough/i.test(x.line.desc)).length} levels differ</a>` : '<span class="pill ok">Match</span>'}</div></div>
   <div class="box top"><h3>Claims so far</h3>${histBars()}</div></div></div>`;
 };
@@ -517,11 +523,51 @@ function histBars(){
 }
 const dmy = d => { if (!d) return ''; const [y, m, dd] = d.split('-'); return dd ? `${+dd}/${+m}/${y}` : d; };
 
+const SV_GROUPS = [['all','Everything'],['GEN','General & PM'],['LF','Lower floors'],['A','Building A'],['B','Building B'],['C','Building C']];
+const secGroup = p => p.lv === 'GEN' || p.lv === 'ADD' ? 'GEN' : p.bld || 'GEN';
 V.site = () => {
-  FIG = 1;
-  return head('Site view', 'Walk the building level by level. Pick a level on the drawing, tick off what is done, and set the % complete for each claim line. Gold marks what moves this claim.', money2(R.this), 'This claim') +
-  `<div class="two sv"><div class="box">${tiles()}<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px">${modeChips()}${tradeChips()}</div>${figHtml()}</div><div class="panel">${levelPanel()}</div></div>`;
+  FIG = null;
+  const secs = R.bySec.map(s => { const L = R.lines.filter(x => x.si === s.si); return { ...s, L, held: L.reduce((a, x) => a + x.held, 0), done: L.reduce((a, x) => a + Math.max(x.doneVal, x.claimed), 0), flags: L.filter(x => x.flag).length, moved: L.filter(x => Math.abs(x.this) >= .005).length }; });
+  const show = s => (svB === 'all' || secGroup(s.p) === svB) && (!svOnly || (svOnly === 'moved' ? s.moved : svOnly === 'flags' ? s.flags : true));
+  const vis = secs.filter(show);
+  return head('Site View', 'Everything to fill in for this claim, section by section in Payapps order. Open a section, enter what is done on site (this updates the tabs too), then set the % to claim. Claim % is what goes into Payapps; claim less than is done to hold some back.', money2(R.this), `This claim · held back ${money2(R.held)}`) +
+  `<div class="box noprint" style="margin-bottom:14px;position:sticky;top:0;z-index:4"><div class="chips" style="margin:0">${SV_GROUPS.map(([k, n]) => `<button type="button" data-act="svB" data-k="${k}" aria-pressed="${svB === k}">${n}</button>`).join('')}
+  <span style="width:12px"></span>${[['','All sections'],['moved','Moved this claim'],['flags','To check']].map(([k, n]) => `<button type="button" data-act="svOnly" data-k="${k}" aria-pressed="${svOnly === k}">${n}</button>`).join('')}
+  <button type="button" class="btn sm" data-act="openall">Open all</button><button type="button" class="btn sm" data-act="closeall">Close all</button></div></div>
+  ${vis.map(s => { const open = openSec.has(s.si); return `<div class="box ${open ? 'top' : ''}" id="sec-${s.si}" style="margin-bottom:10px;padding:0">
+  <button type="button" class="sechead" data-act="toggle" data-si="${s.si}" aria-expanded="${open}"><span class="tw">${open ? '▾' : '▸'}</span><span class="nm">${esc(s.name)}${s.flags ? ` <span class="pill bad">${s.flags} to check</span>` : ''}${s.moved ? ` <span class="pill new">${s.moved} moved</span>` : ''}</span>
+  <span class="sm"><span>Done ${pc(s.sum ? s.done / s.sum : 0)}</span><span>Claimed ${pc(s.sum ? s.claimed / s.sum : 0)}</span><span>This claim <b>${money(s.this)}</b></span>${s.held >= .5 ? `<span style="color:var(--newI)">Held ${money(s.held)}</span>` : ''}</span></button>
+  ${open ? `<div style="padding:0 16px 16px">${siteInputs(s.p)}<h3 style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">Claim lines <button class="btn sm" data-act="secdone" data-si="${s.si}" title="For lines you have not set yet this claim, sets the claim % to the % done on site. Lines you have already set are left as they are.">Claim what's done (lines not yet set)</button></h3><div class="scroll"><table><thead><tr><th>Claim line</th><th class="num">Done on site %</th><th class="num">Claim % (Payapps)</th><th class="num">This claim</th></tr></thead><tbody>${s.L.map(lineRow).join('')}</tbody></table></div></div>` : ''}</div>`; }).join('') || '<p class="mute">No sections match.</p>'}`;
 };
+function siteInputs(p){
+  const W = S.w, b = p.bld, lv = p.lv; let h = '';
+  const sub = t => `<h3 style="margin-top:12px;font-size:15px">${t}</h3>`;
+  if (lv === 'GEN') {
+    h += sub('Design') + `<div class="kv" style="margin:0"><label>Design % complete${f('w.design.pct', 'pct')}</label></div>`;
+    h += sub('Site establishment items') + `<div class="scroll"><table><thead><tr><th>Item</th><th class="num">Value</th><th class="num">% complete</th><th>Status</th></tr></thead><tbody>${W.site.items.map((it, i) => `<tr><td>${esc(it.name)}</td><td class="num">${money2(it.value)}</td><td style="width:7em">${f(`w.site.items.${i}.pct`, 'pct', 'w5')}</td><td>${f(`w.site.items.${i}.note`, 'text')}</td></tr>`).join('')}</tbody></table></div><p class="note">Plus ${money2(W.site.before)} claimed ${esc(String(W.site.beforeNote).toLowerCase())}. <a href="#site-est">Add or change items</a></p>`;
+  }
+  if (lv === 'ADD') { const P = W.pm; h += sub('Project management – month for this claim') + `<select class="f" id="pmSel" style="max-width:320px">${P.schedule.map((r, i) => `<option value="${i}" ${i === P.current ? 'selected' : ''}>${esc(monthName(r.month))} – ${pc(r.pct)}</option>`).join('')}</select><p class="note"><a href="#design">Edit the PM schedule</a></p>`; }
+  if (b === 'LF') {
+    if (lv === 'TEMP') h += sub('Temps – basement zones complete') + tempsZones();
+    if (BASE.includes(lv)) {
+      h += sub('Temps – zones complete on ' + lv) + `<div style="display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px">${ZONES.map(z => `<label>${ck(`w.temps.basement.${lv}-${z}.done`, lv + ' zone ' + z)} Zone ${z}</label>`).join('')}</div>`;
+      if (W.deck.basement[lv]) h += sub('Deckwork') + `<div class="kv" style="margin:0"><label>% complete${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</label></div>`;
+      const L = W.lightLower[lv];
+      if (L) { const x = R.w.ll[lv]; h += sub('Lighting – fittings') + `<div class="scroll"><table><thead><tr><th></th>${L.types.map(ty => `<th class="num">${esc(ty)}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody><tr><td>Totals on level</td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}<tr><td>Power % rough in · fit off</td><td colspan="${L.types.length + 2}" style="white-space:nowrap">${f(`w.lightLower.${lv}.power.rough`, 'pct', 'w5')} ${f(`w.lightLower.${lv}.power.fit`, 'pct', 'w5')}</td></tr></tbody></table></div>`; }
+    }
+  } else if (b) {
+    if (lv === 'TEMP') { h += sub('Temps – levels complete') + `<div style="display:flex;flex-wrap:wrap;gap:6px 14px">${Array.from({length: TOWERS.find(t => t.id === b).levels}, (_, k) => 'L' + (k + 1)).map(l => `<label style="font-size:13px">${ck(`w.temps.towers.${b}.levels.${l}`, 'Temps ' + l)} ${l}</label>`).join('')}</div>`; }
+    if (/^L\d+/.test(lv)) {
+      const lt = (W.lightTowers[b] || {})[lv];
+      h += sub('On this level') + `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;align-items:center"><label>${ck(`w.temps.towers.${b}.levels.${lv}`, 'Temps complete')} Temps complete</label><label>${ck(`w.submains.bus.${b}.${lv}`, 'Busduct run')} Busduct run</label><label>${ck(`w.corridors.${b}.${lv}.rough`, 'Lobby rough in')} Lobby rough in</label><label>${ck(`w.corridors.${b}.${lv}.fit`, 'Lobby fit off')} Lobby fit off</label><label>${ck(`w.corridors.${b}.${lv}.test`, 'Lobby tested')} Lobby tested</label>${lt ? `<span style="display:flex;gap:6px;align-items:center">Lighting supplied ${f(`w.lightTowers.${b}.${lv}.supplied`, 'num', 'w5')} of ${f(`w.lightTowers.${b}.${lv}.units`, 'num', 'w5')} units</span>` : ''}</div>`;
+    }
+    const units = (W.apartments[b] || []).map((u, i) => [u, i]).filter(([u]) => { const ul = unitLevel(u.unit); return ul && (ul.lv === lv || (lv === 'UG' && ul.lv === 'LG' && (R.lgToUg || []).includes(b))); });
+    if (units.length) h += sub(`Apartments (${units.length})`) + `<div class="scroll"><table class="unitgrid"><thead><tr><th>Unit</th>${STAGES.map(s => `<th>${s[1]}</th>`).join('')}</tr></thead><tbody>${units.map(([u, i]) => `<tr><td>${esc(u.unit)}</td>${STAGES.map(s => `<td>${ck(`w.apartments.${b}.${i}.${s[0]}`, u.unit + ' ' + s[1])}</td>`).join('')}</tr>`).join('')}<tr><td><b>All</b></td>${STAGES.map(s => `<td><button class="btn sm" data-act="tickall" data-b="${b}" data-lv="${lv}" data-s="${s[0]}">✓ all</button></td>`).join('')}</tr></tbody></table></div>`;
+  }
+  const boards = W.switchboards.flatMap((g, gi) => g.rows.map((r, i) => [g, r, gi, i])).filter(([, r]) => boardOn(r.name, b, lv));
+  if (boards.length) h += sub('Boards on this level') + `<table><thead><tr><th>Board</th><th>Delivered</th><th>Installed on wall</th></tr></thead><tbody>${boards.map(([g, r, gi, i]) => `<tr><td>${esc(r.name)} <span class="mute" style="font-size:12px">${esc(g.title)}</span></td><td>${f(`w.switchboards.${gi}.rows.${i}.delivered`, 'date', 'w8')}</td><td>${f(`w.switchboards.${gi}.rows.${i}.installed`, 'date', 'w8')}</td></tr>`).join('')}</tbody></table>`;
+  return h || '<p class="note">Nothing to tick for this section – enter the % done against each line below.</p>';
+}
 function levelOrder(){ const keys = []; for (const t of TOWERS) { if (R.levels[t.id + '|LG']) keys.push(t.id + '|LG'); if (R.levels[t.id + '|UG']) keys.push(t.id + '|UG'); for (let k = 1; k <= t.levels; k++) if (R.levels[t.id + '|L' + k]) keys.push(t.id + '|L' + k); } for (const lv of BASE) if (R.levels['LF|' + lv]) keys.push('LF|' + lv); return [...keys, ...OTHER().map(o => o[0])]; }
 function levelPanel(){
   const L = R.levels[sel];
@@ -535,16 +581,24 @@ function levelPanel(){
   ${evidence(b, lv)}</div>`;
 }
 function wkChip(x){
-  if (!x.work) return '';
-  const d = x.flag === 'work';
-  return `<div class="wk ${d ? 'diff' : ''}" title="${esc(x.work.how)}">Workings <b>${pcn(x.work.pctR)}</b>${d ? ` <button class="btn sm" data-act="usework" data-si="${x.si}" data-li="${x.li}">Use</button>` : ' ✓'}<a href="#${x.work.src === 'design' && /design/i.test(x.line.desc) ? 'design' : x.work.src === 'site' ? 'site-est' : x.work.src}" class="mute" style="font-size:11px">${esc(x.work.how)}</a></div>${x.work.warn ? `<div class="wk diff">⚠ ${esc(x.work.warn)}</div>` : ''}`;
+  let h = '';
+  if (x.work) h += `<div class="wk ${x.flag === 'over' ? 'diff' : ''}" title="${esc(x.work.how)}">Done on site <b>${pcn(x.work.pctR)}</b><a href="#${x.work.src === 'site' ? 'site-est' : x.work.src}" class="mute" style="font-size:11px">${esc(x.work.how)}</a></div>`;
+  if (x.flag === 'over') h += x.prevPct > x.doneEff + 0.005 ? `<div class="wk diff">Previously approved (${pcn(Math.round(x.prevPct * 100) / 100)}) is already above the work done – check the site figures</div>` : `<div class="wk diff">Claim is above the work done <button class="btn sm" data-act="usework" data-si="${x.si}" data-li="${x.li}">Claim ${pcn(x.doneEff)}</button></div>`;
+  else if (x.held >= 0.5) h += `<div class="wk" style="color:var(--newI)">Held back ${money2(x.held)}</div>`;
+  if (x.work && x.work.warn) h += `<div class="wk diff">⚠ ${esc(x.work.warn)}</div>`;
+  return h;
+}
+const flagTxt = x => x.flag === 'over100' ? '<div class="wk diff">Over 100%</div>' : x.flag === 'neg' ? '<div class="wk diff">Below previously approved</div>' : '';
+function doneCell(x){
+  const p = `claim.secs.${x.si}.lines.${x.li}`;
+  if (x.work) return `<td class="num" style="width:6.5em" title="${esc(x.work.how)}"><b>${pcn(x.work.pctR)}</b><div class="meta">from tabs</div></td>`;
+  return `<td style="width:6.5em">${f(p + '.act', 'num', 'w5', `placeholder="${esc(String(x.pct))}" min="0" max="100" title="% done on site (leave blank if the same as claimed)"`)}</td>`;
 }
 function lineRow(x){
   const p = `claim.secs.${x.si}.lines.${x.li}`;
   const moved = Math.abs(x.this) >= 0.005;
-  const fl = x.flag === 'over' ? '<div class="wk diff">Over 100%</div>' : x.flag === 'neg' ? '<div class="wk diff">Below previously approved</div>' : '';
-  return `<tr class="${moved ? 'moved' : ''}"><td><b style="font-size:12px" class="mute">${lineRef(x)}</b> ${esc(x.line.desc)}<div class="meta">Value ${money2(x.sum)} · previously ${pcn(Math.round(x.prevPct * 100) / 100)} (${money2(x.prev)})</div>${wkChip(x)}${fl}<input class="f noprint" style="min-height:30px;font-size:13px;margin-top:4px" data-p="${p}.note" data-t="text" value="${esc(x.line.note || '')}" placeholder="Evidence note (what is done, where)"></td>
-  <td style="width:7.5em">${f(p + '.pct', 'num', 'w6', 'min="0" max="100"')}<div class="meta num">${money2(x.claimed)}</div></td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`;
+  return `<tr class="${moved ? 'moved' : ''}"><td><b style="font-size:12px" class="mute">${lineRef(x)}</b> ${esc(x.line.desc)}<div class="meta">Value ${money2(x.sum)} · previously ${pcn(Math.round(x.prevPct * 100) / 100)} (${money2(x.prev)})</div>${wkChip(x)}${flagTxt(x)}<input class="f noprint" style="min-height:30px;font-size:13px;margin-top:4px" data-p="${p}.note" data-t="text" value="${esc(x.line.note || '')}" placeholder="Note (what is done, where)"></td>
+  ${doneCell(x)}<td style="width:7em">${f(p + '.pct', 'num', 'w5', 'min="0" max="100"')}<div class="meta num">${money2(x.claimed)}</div></td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`;
 }
 function evidence(b, lv){
   const W = S.w; let h = '';
@@ -573,20 +627,20 @@ V.schedule = () => {
   const show = x => (schB === 'all' || (x.sec.bld || 'GEN') === schB) && (!schOnly || (schOnly === 'moved' ? Math.abs(x.this) >= 0.005 : schOnly === 'flags' ? !!x.flag : schOnly === 'linked' ? !!x.work : true)) && (!q || (x.line.id + ' ' + x.line.desc + ' ' + x.secName + ' ' + (x.line.note || '')).toLowerCase().includes(q));
   const vis = R.lines.filter(show);
   let h = '', cur = -1;
-  for (const x of vis) { if (x.si !== cur) { cur = x.si; const s = R.bySec[x.si]; h += `<tr class="grp"><td colspan="2"><a href="#site" data-act="sel" data-k="${s.p.bld}|${s.p.lv}" style="color:inherit">${esc(s.name)}</a></td><td class="num">${money2(s.sum)}</td><td class="num">${money2(s.prev)}</td><td class="num">${pc(s.sum ? s.claimed / s.sum : 0)}</td><td class="num">${money2(s.this)}</td></tr>`; }
+  for (const x of vis) { if (x.si !== cur) { cur = x.si; const s = R.bySec[x.si]; h += `<tr class="grp"><td colspan="2"><a href="#site" data-act="opensec" data-si="${s.si}" style="color:inherit">${esc(s.name)}</a></td><td class="num">${money2(s.sum)}</td><td class="num">${money2(s.prev)}</td><td></td><td class="num">${pc(s.sum ? s.claimed / s.sum : 0)}</td><td class="num">${money2(s.this)}</td></tr>`; }
     const p = `claim.secs.${x.si}.lines.${x.li}`, moved = Math.abs(x.this) >= 0.005;
-    h += `<tr class="${moved ? 'moved' : ''}"><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}${wkChip(x)}${x.flag === 'over' ? '<div class="wk diff">Over 100%</div>' : x.flag === 'neg' ? '<div class="wk diff">Below previously approved</div>' : ''}<input class="f" style="min-height:30px;font-size:13px;margin-top:4px" data-p="${p}.note" data-t="text" value="${esc(x.line.note || '')}" placeholder="Evidence note"></td><td class="num">${money2(x.sum)}</td><td class="num">${money2(x.prev)}<br><small class="mute">${pcn(Math.round(x.prevPct * 100) / 100)}</small></td><td style="width:7.5em">${f(p + '.pct', 'num', 'w6', 'min="0" max="100"')}<small class="mute">${money2(x.claimed)}</small></td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`; }
-  const av = R.av.map((x, i) => `<tr><td class="mute" style="font-size:12px">${esc(x.line.id)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.line.sum)}</td><td class="num">${money2(x.prev)}</td><td>${f(`claim.av.${i}.pct`, 'num', 'w6')}</td><td class="num">${money2(x.this)}</td></tr>`).join('');
+    h += `<tr class="${moved ? 'moved' : ''}"><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}${wkChip(x)}${flagTxt(x)}<input class="f" style="min-height:30px;font-size:13px;margin-top:4px" data-p="${p}.note" data-t="text" value="${esc(x.line.note || '')}" placeholder="Note"></td><td class="num">${money2(x.sum)}</td><td class="num">${money2(x.prev)}<br><small class="mute">${pcn(Math.round(x.prevPct * 100) / 100)}</small></td>${doneCell(x)}<td style="width:7.5em">${f(p + '.pct', 'num', 'w6', 'min="0" max="100"')}<small class="mute">${money2(x.claimed)}</small></td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`; }
+  const av = R.av.map((x, i) => `<tr><td class="mute" style="font-size:12px">${esc(x.line.id)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.line.sum)}</td><td class="num">${money2(x.prev)}</td><td></td><td>${f(`claim.av.${i}.pct`, 'num', 'w6')}</td><td class="num">${money2(x.this)}</td></tr>`).join('');
   const nFlags = R.flags.length;
-  return head('Claim schedule', 'Every line of the claim breakup, as in Payapps. Type the cumulative % complete; this claim is the value of that % less what was previously approved. Lines with a workings figure show it, and a Use button where it differs.', money2(R.this), `This claim · ${R.moved.length} lines moved`) +
+  return head('Claim schedule', 'Every line of the claim breakup, as in Payapps. Type the cumulative % complete; this claim is the value of that % less what was previously approved. Done on site % comes from the tabs where they cover the line; otherwise type it. Claim % is what goes into Payapps.', money2(R.this), `This claim · ${R.moved.length} lines moved`) +
   `<div class="box noprint" style="margin-bottom:14px;position:sticky;top:0;z-index:4"><div class="chips" style="margin:0"><input class="f" type="search" id="schQ" placeholder="Search lines, e.g. fit off, B3, 5.07" value="${esc(schQ)}" style="max-width:280px">
   <select class="f" id="schB" style="max-width:190px"><option value="all">All areas</option>${[['GEN','General & additional'],['LF','Lower floors'],['A','Building A'],['B','Building B'],['C','Building C']].map(([k, n]) => `<option value="${k}" ${schB === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
-  ${[['','All lines'],['moved','Moved this claim'],['flags',`To check (${nFlags})`],['linked','With workings']].map(([k, n]) => `<button type="button" data-act="schOnly" data-k="${k}" aria-pressed="${schOnly === k}">${n}</button>`).join('')}
-  ${R.flags.filter(x => x.flag === 'work').length ? `<button type="button" class="btn sm" data-act="useall">Use workings for all ${R.flags.filter(x => x.flag === 'work').length}</button>` : ''}</div></div>
-  <div class="box"><div class="scroll"><table><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Prev. approved</th><th class="num">Claimed % to date</th><th class="num">This claim</th></tr></thead><tbody>${h || '<tr><td colspan="6" class="mute">No lines match.</td></tr>'}
-  <tr class="tot"><td></td><td>Contract works${vis.length < R.lines.length ? ` <span class="mute">(all ${R.lines.length} lines)</span>` : ''}</td><td class="num">${money2(R.contract)}</td><td class="num">${money2(R.prev - R.av.reduce((a, x) => a + x.prev, 0))}</td><td></td><td class="num">${money2(R.this - R.av.reduce((a, x) => a + x.this, 0))}</td></tr>
-  ${av ? `<tr class="grp"><td colspan="6">Approved variations</td></tr>${av}` : ''}
-  <tr class="tot"><td></td><td>Total this claim (ex GST)</td><td class="num">${money2(R.revised)}</td><td class="num">${money2(R.prev)}</td><td class="num">${money2(R.claimed)}</td><td class="num">${money2(R.this)}</td></tr></tbody></table></div></div>`;
+  ${[['','All lines'],['moved','Moved this claim'],['flags',`To check (${nFlags})`],['linked','Done % from tabs']].map(([k, n]) => `<button type="button" data-act="schOnly" data-k="${k}" aria-pressed="${schOnly === k}">${n}</button>`).join('')}
+</div></div>
+  <div class="box"><div class="scroll"><table><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Prev. approved</th><th class="num">Done on site %</th><th class="num">Claim % (Payapps)</th><th class="num">This claim</th></tr></thead><tbody>${h || '<tr><td colspan="7" class="mute">No lines match.</td></tr>'}
+  <tr class="tot"><td></td><td>Contract works${vis.length < R.lines.length ? ` <span class="mute">(all ${R.lines.length} lines)</span>` : ''}</td><td class="num">${money2(R.contract)}</td><td class="num">${money2(R.prev - R.av.reduce((a, x) => a + x.prev, 0))}</td><td></td><td></td><td class="num">${money2(R.this - R.av.reduce((a, x) => a + x.this, 0))}</td></tr>
+  ${av ? `<tr class="grp"><td colspan="7">Approved variations</td></tr>${av}` : ''}
+  <tr class="tot"><td></td><td>Total this claim (ex GST)</td><td class="num">${money2(R.revised)}</td><td class="num">${money2(R.prev)}</td><td></td><td class="num">${money2(R.claimed)}</td><td class="num">${money2(R.this)}</td></tr></tbody></table></div></div>`;
 };
 
 V.history = () => {
@@ -614,30 +668,31 @@ V.report = () => {
   const pay = S.meta.payapps === '' || S.meta.payapps == null ? null : +S.meta.payapps;
   const dPay = pay == null ? null : Math.round((pay - R.this) * 100) / 100;
   const basis = x => {
-    if (x.work) return { txt: `${esc(x.work.how)} = <b>${pcn(x.work.pctR)}</b>`, ok: x.flag !== 'work' };
+    if (x.work) return { txt: `${esc(x.work.how)} = <b>${pcn(x.work.pctR)}</b>`, ok: x.flag !== 'over' };
+    if (x.done != null) return { txt: `Done on site ${pcn(x.done)}`, ok: x.flag !== 'over' };
     if (x.trade === 'deck' && x.pct >= 100) return { txt: 'Deck complete – ticked on the Deckwork tab', ok: true };
     if (x.line.note) return { txt: 'See note', ok: true };
     return { txt: '<span class="mute">No workings – add a note</span>', ok: null };
   };
-  const status = (x, b) => b.ok === true ? '<span class="pill ok">Supported</span>' : b.ok === false ? `<span class="pill bad">Workings ${pcn(x.work.pctR)}</span>` : '<span class="pill new">Note needed</span>';
+  const status = (x, b) => b.ok === true ? '<span class="pill ok">Supported</span>' : b.ok === false ? `<span class="pill bad">Done on site ${pcn(x.doneEff)}</span>` : '<span class="pill new">Note needed</span>';
   const nOk = R.moved.filter(x => basis(x).ok === true).length, nBad = R.moved.filter(x => basis(x).ok === false).length, nNote = R.moved.length - nOk - nBad;
   const rows = order.map(k => { const L = byLv[k];
-    return `<tr class="grp"><td colspan="7">${secT(k)}</td><td class="num">${money2(L.reduce((a, x) => a + x.this, 0))}</td><td></td></tr>` + L.map(x => { const bs = basis(x); return `<tr><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}<br><small class="mute">${money2(x.prev)}</small></td><td class="num"><b>${pcn(x.pct)}</b></td><td class="num">${money2(x.claimed)}</td><td class="num">${pcn(Math.round((x.pct - x.prevPct) * 100) / 100)}</td><td class="num"><b>${money2(x.this)}</b></td><td style="font-size:12px;min-width:220px">${status(x, bs)}<div>${bs.txt}</div>${x.line.note ? `<div><b>Note:</b> ${esc(x.line.note)}</div>` : ''}</td></tr>`; }).join(''); }).join('');
+    return `<tr class="grp"><td colspan="7">${secT(k)}</td><td class="num">${money2(L.reduce((a, x) => a + x.this, 0))}</td>${internal ? '<td></td>' : ''}<td></td></tr>` + L.map(x => { const bs = basis(x); return `<tr><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}<br><small class="mute">${money2(x.prev)}</small></td><td class="num"><b>${pcn(x.pct)}</b></td><td class="num">${money2(x.claimed)}</td><td class="num">${pcn(Math.round((x.pct - x.prevPct) * 100) / 100)}</td><td class="num"><b>${money2(x.this)}</b></td>${internal ? `<td class="num">${pcn(x.doneEff)}${x.held >= .5 ? `<br><small style="color:var(--newI)">held ${money2(x.held)}</small>` : ''}</td>` : ''}<td style="font-size:12px;min-width:220px">${status(x, bs)}<div>${bs.txt}</div>${x.line.note ? `<div><b>Note:</b> ${esc(x.line.note)}</div>` : ''}</td></tr>`; }).join(''); }).join('');
   return `<div class="rep">` + head(`Payapps claim backup – Progress Claim ${esc(S.meta.claimNo)}`, `${esc(S.meta.project)} · ${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) + ' · ' : ''}Prepared by Oxford Electrical Group. All amounts ex GST. Each % below is the cumulative % complete entered against the same item in Payapps.`, money2(R.this), 'This claim') +
-  `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)">Total this claim as entered in Payapps (ex GST)${f('meta.payapps', 'money', 'w10')}</label><button class="btn pri" data-act="print">Print or save as PDF</button><span class="note" style="margin:0">Type the Payapps total after you enter the claim there; the report then shows whether the two agree.</span></div>
+  `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)">Total this claim as entered in Payapps (ex GST)${f('meta.payapps', 'money', 'w10')}</label><label style="font-size:14px;display:flex;gap:6px;align-items:center"><input type="checkbox" class="ck" id="internal" ${internal ? 'checked' : ''}> Internal copy – show work done on site and held back</label><button class="btn pri" data-act="print">Print or save as PDF</button><span class="note" style="margin:0">Type the Payapps total after you enter the claim there; the report then shows whether the two agree.</span></div>
   <div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="box top"><h3>Reconciliation – app and Payapps</h3><table><thead><tr><th></th><th class="num">App</th><th class="num">Payapps</th></tr></thead><tbody>
   <tr><td>Revised contract</td><td class="num">${money2(R.revised)}</td><td class="num mute">–</td></tr>
   <tr><td>Claimed to date</td><td class="num">${money2(R.claimed)}</td><td class="num">${pay == null ? '–' : money2(R.prev + pay)}</td></tr>
   <tr><td>Less previously approved (${esc(prevLbl)})</td><td class="num">${money2(R.prev)}</td><td class="num">${money2(R.histApproved)}</td></tr>
   <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td><td class="num">${pay == null ? '<span class="mute">not entered</span>' : money2(pay)}</td></tr>
   <tr><td>Retention ${pcn(R.retPct)}</td><td class="num">${money2(-R.ret)}</td><td class="num">${pay == null ? '–' : money2(-Math.round(pay * R.retPct) / 100)}</td></tr>
-  <tr><td>This claim less retention</td><td class="num">${money2(R.net)}</td><td class="num">${pay == null ? '–' : money2(pay - Math.round(pay * R.retPct) / 100)}</td></tr></tbody></table>
+  <tr><td>This claim less retention</td><td class="num">${money2(R.net)}</td><td class="num">${pay == null ? '–' : money2(pay - Math.round(pay * R.retPct) / 100)}</td></tr>${internal ? `<tr><td colspan="3" class="mute" style="font-size:12px;padding-top:10px">Internal</td></tr><tr><td>Work done on site to date</td><td class="num">${money2(R.doneVal)}</td><td></td></tr><tr><td>Held back (done, not claimed)</td><td class="num">${money2(R.held)}</td><td></td></tr>` : ''}</tbody></table>
   <div class="row" style="margin-top:8px"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div>
   <div class="row"><span>App and Payapps this claim</span>${dPay == null ? '<span class="pill new">Payapps total not entered</span>' : Math.abs(dPay) < 0.005 ? '<span class="pill ok">Agree</span>' : Math.abs(dPay) <= 0.05 ? `<span class="pill ok">Agree (rounding ${money2(dPay)})</span>` : `<span class="pill bad">Differ by ${money2(dPay)}</span>`}</div>
-  <div class="row"><span>Lines claimed this month</span><span>${R.moved.length} · <span class="pill ok">${nOk} supported</span> ${nBad ? `<span class="pill bad">${nBad} differ from workings</span>` : ''} ${nNote ? `<span class="pill new">${nNote} need a note</span>` : ''}</span></div></div>
+  <div class="row"><span>Lines claimed this month</span><span>${R.moved.length} · <span class="pill ok">${nOk} supported</span> ${nBad ? `<span class="pill bad">${nBad} above work done</span>` : ''} ${nNote ? `<span class="pill new">${nNote} need a note</span>` : ''}</span></div></div>
   <div class="box top"><h3>This claim by Payapps section</h3>${order.map(k => { return `<div class="row"><span>${secT(k)}</span><span class="num">${money2(byLv[k].reduce((a, x) => a + x.this, 0))}</span></div>`; }).join('')}<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div></div></div>
   <div class="box figbox" style="margin-bottom:18px"><h3>Where this claim is on site</h3>${figHtml()}</div>
-  <div class="box" style="margin-bottom:18px"><h3>Line by line – as entered in Payapps</h3>${R.moved.length ? `<table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">Now (Payapps %)</th><th class="num">Claimed to date</th><th class="num">Movement</th><th class="num">This claim</th><th>Basis on site</th></tr></thead><tbody>${rows}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.claimed)}</td><td></td><td class="num">${money2(R.this)}</td><td></td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
+  <div class="box" style="margin-bottom:18px"><h3>Line by line – as entered in Payapps</h3>${R.moved.length ? `<table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">Now (Payapps %)</th><th class="num">Claimed to date</th><th class="num">Movement</th><th class="num">This claim</th>${internal ? '<th class="num">Done on site</th>' : ''}<th>Basis on site</th></tr></thead><tbody>${rows}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.claimed)}</td><td></td><td class="num">${money2(R.this)}</td>${internal ? '<td></td>' : ''}<td></td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
   <div class="box"><h3>Sign-off</h3><div class="grid" style="margin:0"><div><div class="row"><span>Prepared by</span><span>Project manager, Oxford Electrical Group</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div><div><div class="row"><span>Site check by</span><span>Site manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div></div></div></div>`;
 };
 
@@ -665,7 +720,7 @@ V.temps = () => { FIG = null; const tb = R.w.tempsBase;
 V.deck = () => { FIG = null; const D = R.lines.filter(x => x.trade === 'deck');
   const tot = D.reduce((a, x) => a + x.claimed, 0), sum = D.reduce((a, x) => a + x.sum, 0);
   return head('Deckwork', 'Each deck is a claim line. Tick a tower level when its deckwork is done (sets the line to 100%); basements take a % complete.', money2(tot), `${pc(tot / (sum || 1))} of ${money(sum)}`) + feeds('deck') +
-  `<div class="grid"><div class="box top"><h3>Basements (lower floors)</h3><table><thead><tr><th>Level</th><th class="num">Value</th><th class="num">Workings %</th><th class="num">Claimed %</th></tr></thead><tbody>${BASE.map(lv => { const x = D.find(y => y.sec.bld === 'LF' && y.sec.lv === lv); return `<tr><td>${lv}</td><td class="num">${x ? money(x.sum) : '–'}</td><td style="width:7em">${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</td><td class="num">${x ? pcn(x.pct) : '–'}${x && x.flag === 'work' ? ` <button class="btn sm" data-act="usework" data-si="${x.si}" data-li="${x.li}">Use ${pcn(x.work.pctR)}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
+  `<div class="grid"><div class="box top"><h3>Basements (lower floors)</h3><table><thead><tr><th>Level</th><th class="num">Value</th><th class="num">Done %</th><th class="num">Claimed %</th></tr></thead><tbody>${BASE.map(lv => { const x = D.find(y => y.sec.bld === 'LF' && y.sec.lv === lv); return `<tr><td>${lv}</td><td class="num">${x ? money(x.sum) : '–'}</td><td style="width:7em">${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</td><td class="num">${x ? pcn(x.pct) : '–'}${x && x.flag === 'over' ? ' <span class="pill bad">above done</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
   <div class="lvcols">${TOWERS.map(t => { const L = D.filter(x => x.sec.bld === t.id); const c = L.reduce((a, x) => a + x.claimed, 0), s = L.reduce((a, x) => a + x.sum, 0); return `<div class="box"><h3>Building ${t.id}</h3><div class="row"><span>${L.filter(x => x.pct >= 100).length} of ${L.length} levels</span><b class="num">${money(c)} of ${money(s)}</b></div><table><thead><tr><th>Level</th><th class="num">Value</th><th>Done</th></tr></thead><tbody>${L.slice().reverse().map(x => `<tr class="${Math.abs(x.this) >= .005 ? 'moved' : ''}"><td>${esc(lvName(x.sec.lv))}</td><td class="num">${money(x.sum)}</td><td><input type="checkbox" class="ck" data-act="deckdone" data-si="${x.si}" data-li="${x.li}" ${x.pct >= 100 ? 'checked' : ''} aria-label="Deckwork ${esc(x.sec.lv)} done"> ${x.pct > 0 && x.pct < 100 ? pcn(x.pct) : ''}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}</div>`; };
 
 V.apartments = () => { FIG = null;
@@ -700,12 +755,12 @@ V['light-lower'] = () => { FIG = null; const wt = S.meta.wt == null ? .75 : +S.m
     <tr><td><b>Totals</b></td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>
     ${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}
     <tr><td>Power % (rough in · fit off)</td><td colspan="${L.types.length + 2}" style="white-space:nowrap">${f(`w.lightLower.${lv}.power.rough`, 'pct', 'w6')} ${f(`w.lightLower.${lv}.power.fit`, 'pct', 'w6')}</td></tr></tbody></table></div>
-    <table style="margin-top:8px"><tbody>${ln.map(y => `<tr class="${y.flag === 'work' ? 'moved' : ''}"><td>${esc(y.line.id)} ${esc(y.line.desc)}</td><td class="num">Workings ${pcn(y.work.pctR)}</td><td class="num">Claimed ${pcn(y.pct)}${y.flag === 'work' ? ` <button class="btn sm" data-act="usework" data-si="${y.si}" data-li="${y.li}">Use</button>` : ' ✓'}</td></tr>`).join('')}</tbody></table>
+    <table style="margin-top:8px"><tbody>${ln.map(y => `<tr class="${y.flag === 'over' ? 'moved' : ''}"><td>${esc(y.line.id)} ${esc(y.line.desc)}</td><td class="num">Done ${pcn(y.work.pctR)}</td><td class="num">Claimed ${pcn(y.pct)}${y.flag === 'over' ? ' <span class="pill bad">above done</span>' : y.held >= .5 ? ' <span class="pill new">held ' + money(y.held) + '</span>' : ' ✓'}</td></tr>`).join('')}</tbody></table>
     <label class="note" style="display:block">Notes<textarea class="f inp" data-p="w.lightLower.${lv}.notes" data-t="text">${esc(L.notes)}</textarea></label></div>`; }).join('')}</div>`; };
 
 V['light-towers'] = () => { FIG = null;
   return head('Lighting - Towers', 'Units supplied per level. Each level\'s Lighting Supply claim line is claimed in proportion to the units supplied.', null) + feeds('light-towers') +
-  `<div class="lvcols">${TOWERS.map(t => { const L = S.w.lightTowers[t.id] || {}; return `<div class="box"><h3>Building ${t.id}</h3><table><thead><tr><th>Level</th><th class="num">Total units</th><th class="num">Supplied</th><th class="num">%</th><th class="num">Claimed %</th></tr></thead><tbody>${Object.keys(L).map(l => { const x = L[l]; const p = +x.units ? x.supplied / x.units : 0; const cl = R.lines.find(y => y.sec.bld === t.id && y.sec.lv === l && /^lighting supply/i.test(y.line.desc)); return `<tr class="${cl && cl.flag === 'work' ? 'moved' : ''}"><td>${esc(l)}</td><td>${f(`w.lightTowers.${t.id}.${l}.units`, 'num', 'w5')}</td><td>${f(`w.lightTowers.${t.id}.${l}.supplied`, 'num', 'w5')}</td><td class="num">${pc(p)}</td><td class="num">${cl ? pcn(cl.pct) + (cl.flag === 'work' ? ` <button class="btn sm" data-act="usework" data-si="${cl.si}" data-li="${cl.li}">Use</button>` : '') : '<span class="mute" title="No Lighting Supply line in the claim for this level">no line</span>'}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('')}</div>`; };
+  `<div class="lvcols">${TOWERS.map(t => { const L = S.w.lightTowers[t.id] || {}; return `<div class="box"><h3>Building ${t.id}</h3><table><thead><tr><th>Level</th><th class="num">Total units</th><th class="num">Supplied</th><th class="num">%</th><th class="num">Claimed %</th></tr></thead><tbody>${Object.keys(L).map(l => { const x = L[l]; const p = +x.units ? x.supplied / x.units : 0; const cl = R.lines.find(y => y.sec.bld === t.id && y.sec.lv === l && /^lighting supply/i.test(y.line.desc)); return `<tr class="${cl && cl.flag === 'over' ? 'moved' : ''}"><td>${esc(l)}</td><td>${f(`w.lightTowers.${t.id}.${l}.units`, 'num', 'w5')}</td><td>${f(`w.lightTowers.${t.id}.${l}.supplied`, 'num', 'w5')}</td><td class="num">${pc(p)}</td><td class="num">${cl ? pcn(cl.pct) + (cl.flag === 'over' ? ' <span class="pill bad">above done</span>' : '') : '<span class="mute" title="No Lighting Supply line in the claim for this level">no line</span>'}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('')}</div>`; };
 
 V.switchboards = () => { FIG = null; const G = S.w.switchboards;
   return head('Switchboards', 'Enter the date (or Yes) when each board is delivered and installed on the wall. Boards show as evidence on their level in Site view.', null) +
@@ -751,10 +806,13 @@ document.addEventListener('change', e => {
   if (el.type === 'file') { const fl = el.files[0]; el.value = ''; if (!fl) return; if (el.id === 'fJson' || el.classList.contains('fJson')) return openBackup(fl); if (el.classList.contains('fWork')) return importWork(fl); if (el.classList.contains('fClaim')) return importClaim(fl); return; }
   if (el.id === 'schB') { schB = el.value; render(); return; }
   if (el.id === 'tradeSel') { trade = el.value; render(); return; }
+  if (el.id === 'pmSel') { S.w.pm.current = +el.value; save(); render(); return; }
+  if (el.id === 'internal') { internal = el.checked; st.set('pc3-internal', internal); render(); return; }
   if (el.dataset.act === 'deckdone') { const l = S.claim.secs[+el.dataset.si].lines[+el.dataset.li]; l.pct = el.checked ? 100 : (l.sum ? Math.round(l.prev / l.sum * 10000) / 100 : 0); save(); render(); return; }
   if (!el.dataset.p || !S) return;
   let v = readField(el);
   if (/^claim\.(secs\.\d+\.lines|av)\.\d+\.pct$/.test(el.dataset.p)) { v = Math.round(v * 100) / 100; if (v < 0) v = 0; }
+  if (/\.act$/.test(el.dataset.p)) v = el.value.trim() === '' ? '' : Math.max(0, Math.round(v * 100) / 100);
   setP(el.dataset.p, v); save(); setTimeout(render, 0);
 });
 document.addEventListener('input', e => {
@@ -763,17 +821,23 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('click', e => {
   const r = e.target.closest('rect.lv');
-  if (r) { sel = r.dataset.id; st.set('pc3-sel', sel); if (tab !== 'site') location.hash = 'site'; else render(); return; }
+  if (r) { const [bb, ll] = r.dataset.id.split('|'); openSecFor(R.bySec.filter(s => (s.p.bld || '') === bb && s.p.lv === ll).map(s => s.si)); return; }
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT' && b.type === 'checkbox') return;
   const act = b.dataset.act;
-  if (act === 'sel') { if (!b.dataset.k) return; e.preventDefault(); sel = b.dataset.k; st.set('pc3-sel', sel); if (tab !== 'site') location.hash = 'site'; else render(); }
+  if (act === 'sel') { if (!b.dataset.k) return; e.preventDefault(); const [bb, ll] = b.dataset.k.split('|'); openSecFor(R.bySec.filter(s => (s.p.bld || '') === bb && s.p.lv === ll).map(s => s.si)); }
   else if (act === 'trade') { trade = b.dataset.k; render(); }
   else if (act === 'mode') { mode = window.__mode = b.dataset.k; render(); }
   else if (act === 'aptT') { aptT = b.dataset.k; render(); }
   else if (act === 'schOnly') { schOnly = b.dataset.k; render(); }
   else if (act === 'onlyflags') { schOnly = 'flags'; schQ = ''; schB = 'all'; if (tab === 'schedule') { e.preventDefault(); render(); } }
-  else if (act === 'usework') { const x = R.lines.find(y => y.si === +b.dataset.si && y.li === +b.dataset.li); if (x && x.work) { x.line.pct = x.work.pctR; save(); render(); } }
-  else if (act === 'useall') { R.flags.filter(x => x.flag === 'work').forEach(x => x.line.pct = x.work.pctR); save(); render(); }
+  else if (act === 'usework') { const x = R.lines.find(y => y.si === +b.dataset.si && y.li === +b.dataset.li); if (x) { x.line.pct = Math.max(x.doneEff, Math.round(x.prevPct * 100) / 100); save(); render(); } }
+  else if (act === 'secdone') { R.lines.filter(x => x.si === +b.dataset.si && x.done != null && x.done > x.pct + 0.005 && Math.abs(x.this) < 0.005).forEach(x => x.line.pct = x.done); save(); render(); }
+  else if (act === 'toggle') { const si = +b.dataset.si; openSec.has(si) ? openSec.delete(si) : openSec.add(si); st.set('pc3-open', [...openSec]); render(); }
+  else if (act === 'openall') { R.bySec.filter(s => svB === 'all' || secGroup(s.p) === svB).forEach(s => openSec.add(s.si)); st.set('pc3-open', [...openSec]); render(); }
+  else if (act === 'closeall') { openSec.clear(); st.set('pc3-open', []); render(); }
+  else if (act === 'svB') { svB = b.dataset.k; render(); }
+  else if (act === 'svOnly') { svOnly = b.dataset.k; render(); }
+  else if (act === 'opensec') { e.preventDefault(); openSecFor([+b.dataset.si]); }
   else if (act === 'tickall') { const L = S.w.apartments[b.dataset.b] || []; const lv = b.dataset.lv; const on = L.filter(u => { const ul = unitLevel(u.unit); return ul && (ul.lv === lv || (lv === 'UG' && ul.lv === 'LG' && (R.lgToUg || []).includes(b.dataset.b))); }); const all = on.every(u => u[b.dataset.s]); on.forEach(u => u[b.dataset.s] = !all); save(); render(); }
   else if (act === 'add') { const L = getP(b.dataset.list); L.push(b.dataset.list === 'w.site.items' ? {name:'', value:0, pct:0, note:''} : b.dataset.list === 'w.infra' ? {submains:'', description:'', cable:'', delivered:'', installed:'', terminated:''} : {name:'', location:'', delivered:'', installed:''}); save(); render(); }
   else if (act === 'del') { if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove?'; b.style.fontSize = '12px'; b.style.color = 'var(--badI)'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = '×'; b.style.fontSize = ''; b.style.color = ''; } }, 3000); return; } getP(b.dataset.list).splice(+b.dataset.i, 1); if (b.dataset.list === 'w.pm.schedule' && S.w.pm.current >= S.w.pm.schedule.length) S.w.pm.current = Math.max(0, S.w.pm.schedule.length - 1); save(); render(); }
@@ -788,6 +852,11 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { const l = e.target.closest && e.target.closest('label.btn'); if (l && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); l.querySelector('input').click(); } });
 
+function openSecFor(list){
+  if (!list.length) return; list.forEach(si => openSec.add(si)); st.set('pc3-open', [...openSec]); svB = 'all'; svOnly = '';
+  const goScroll = () => { const n = $('sec-' + list[0]); if (n) n.scrollIntoView({block:'start'}); };
+  if (tab !== 'site') { location.hash = 'site'; setTimeout(goScroll, 80); } else { render(); goScroll(); }
+}
 function approve(){
   const amt = Math.round((+S.meta.approveAmt || 0) * 100) / 100; if (Math.abs(amt - R.this) >= 0.01 || !R.this) return;
   st.set('pc3-undo', {label:'PC' + S.meta.claimNo, state:JSON.parse(JSON.stringify(S))});

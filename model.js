@@ -246,9 +246,12 @@ function calc(S) {
     sec.lines.forEach((l, li) => {
       const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev), th = r2(claimed - prev);
       const wk = work(p, l); let flag = '';
-      if (wk) { const wp = Math.round(wk.pct * 10000) / 100; wk.pctR = wp; if (Math.abs(wp - num(l.pct)) >= 0.005) flag = 'work'; }
-      if (num(l.pct) > 100) flag = 'over'; else if (th < -0.005) flag = 'neg';
-      const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag };
+      if (wk) wk.pctR = Math.round(wk.pct * 10000) / 100;
+      // done on site: from the workings where a tab supports the line, otherwise as typed against the line
+      const done = wk ? wk.pctR : (l.act !== '' && l.act != null && isFinite(+l.act) ? Math.round(+l.act * 100) / 100 : null);
+      if (num(l.pct) > 100) flag = 'over100'; else if (th < -0.005) flag = 'neg'; else if (done != null && num(l.pct) > done + 0.005) flag = 'over';
+      const doneEff = done == null ? num(l.pct) : done, doneVal = r2(num(l.sum) * doneEff / 100);
+      const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag, done, doneEff, doneVal, held: Math.max(0, r2(doneVal - claimed)) };
       R.lines.push(x); if (flag) R.flags.push(x);
       T.sum += x.sum; T.claimed += claimed; T.prev += prev; T.this += th;
       const key = (p.bld || '') + '|' + p.lv; const L = R.levels[key] || (R.levels[key] = { bld: p.bld, lv: p.lv, sum: 0, claimed: 0, prev: 0, this: 0, trades: {} });
@@ -268,6 +271,7 @@ function calc(S) {
   R.histApproved = r2(S.claim.hist.reduce((a, h) => a + num(h.approved), 0));
   R.histRet = r2(S.claim.hist.reduce((a, h) => a + num(h.approved) * num(h.ret) / 100, 0));
   R.moved = R.lines.filter(x => Math.abs(x.this) >= 0.005);
+  R.held = r2(R.lines.reduce((s, x) => s + x.held, 0)); R.doneVal = r2(R.lines.reduce((s, x) => s + Math.max(x.doneVal, x.claimed), 0));
   return R;
 }
 function pcTxt(f) { return (Math.round((+f || 0) * 10000) / 100) + '%'; }
