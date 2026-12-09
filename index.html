@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progress Claim Viewer</title>
+<meta name="claude:search" content="A progress claim viewer for an electrical contractor. Load the monthly progress claim spreadsheet and it draws the three towers and basement levels, colouring each level by what has been claimed for temporary services, deckwork and lighting. Below the drawing are the claim totals by section, preliminaries detail and the project management claim schedule.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="brand/icon-192.png">
+<style>
+/* VOICE: calm office tool, same family as Invoice Approvals
+   IDEA: the builder's elevation drawing, levels shaded off as they are claimed
+   PICTURE: towers A, B and C over the basement podium, one layer per claim item
+   COLOUR and TYPE: Oxford white strip with green and gold rule; green claimed, gold this claim; Cinzel title, Space Grotesk + Inter
+   LAYOUT: strip, stats, green layer menu, drawing + panel, then breakdown tables */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b140f);--ink:light-dark(#111a14,#e6efe8);--mute:light-dark(#56635a,#9db0a3);--line:light-dark(#dbe6d7,#22342a);--zone:light-dark(#eff6ea,#112019);--card:var(--zone);--cob:light-dark(#16794b,#3fae72);--done:var(--cob);--empty:light-dark(#e4ece0,#1b2b22);--vis:#dfc914;--ok:light-dark(#dff5e3,#123020);--okI:light-dark(#11612a,#7fdc98);--new:light-dark(#fff3cc,#33290c);--newI:light-dark(#7a5800,#f3cf62)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1;font-weight:600}
+h2{font-size:clamp(22px,2.6vw,28px);margin:6px 0 12px}
+.band{padding:20px max(4vw,16px) 36px}.wrap{max-width:1400px;margin:0 auto}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font:600 15px Inter,sans-serif;text-decoration:none}
+.btn.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
+:focus-visible{outline:3px solid var(--cob);outline-offset:2px}
+.mute{color:var(--mute)}
+.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600;white-space:nowrap}.pill.ok{background:var(--ok);color:var(--okI)}.pill.new{background:var(--new);color:var(--newI)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.strip{background:#fff;color:#111a14;padding:12px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;border-bottom:6px solid #16794b;box-shadow:inset 0 -3px 0 #dfc914}
+.brand{display:flex;align-items:center;gap:14px}.brand .em{height:64px;width:auto}.brand .wm{height:42px;width:auto}.brand .ttl{border-left:2px solid #6fac3e;padding-left:14px}
+@media(max-width:700px){.brand .wm{display:none}.brand .em{height:52px}}
+.strip h1{font:700 clamp(20px,2.6vw,28px)/1.1 Cinzel,Georgia,serif;color:#16794b;letter-spacing:.02em}.strip p{margin:3px 0 0;color:#56635a;font-size:13px}
+#proj{outline:none;border-bottom:1px dashed transparent}#proj:hover,#proj:focus{border-bottom-color:#6fac3e}
+.load{min-height:44px;padding:0 16px;border-radius:10px;border:2px solid #16794b;background:#fff;color:#16794b;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;position:relative}.load:hover{background:#eff6ea}
+.load input{position:absolute;opacity:0;width:1px;height:1px}
+#status{font-size:12px;color:#56635a;margin-top:4px;text-align:right}
+</style>
+<header class="strip">
+  <div class="brand"><img class="em" src="brand/emblem.png" alt=""><img class="wm" src="brand/wordmark.png" alt="Oxford Electrical Group"><div class="ttl"><h1>Progress Claims</h1><p><span id="proj" contenteditable="true" spellcheck="false" title="Click to rename">Oxford Electrical Group</span> · <span id="sub">no claim loaded</span></p></div></div>
+  <div><label class="load" tabindex="0">Load spreadsheet (.xlsx)<input id="file" type="file" accept=".xlsx"></label><div id="status">Read on this device only.</div></div>
+</header>
+
+<style>
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.figs div{background:var(--zone);padding:14px max(2vw,14px)}
+.figs b{display:block;font:600 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.figs .lead b{color:var(--cob)}
+.figs span{color:var(--mute);font-size:13px}
+</style>
+<div class="figs" id="figs"></div>
+
+<style>
+.site{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+@media(max-width:860px){.site{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:inline-flex;flex-wrap:wrap;background:#16794b;border-radius:10px;padding:4px;margin-bottom:14px}
+.tabs button{border:0;background:none;color:#fff;padding:8px 18px;min-height:44px;border-radius:7px;cursor:pointer;font:600 15px Inter,sans-serif}
+.tabs button[aria-pressed=true]{background:#fff;color:#16794b;box-shadow:inset 0 -3px 0 #dfc914}.tabs button:not([aria-pressed=true]):hover{background:rgba(255,255,255,.14)}
+.fig{position:relative;height:clamp(420px,62vh,640px)}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig rect.lv{cursor:pointer}.fig rect.lv:hover,.fig rect.sel{stroke:var(--ink);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:8px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:2px;vertical-align:-2px;margin-right:6px}
+.panel{background:var(--bg);border:1px solid var(--line);border-top:6px solid var(--cob);border-radius:14px;padding:18px}
+.panel h3{font:600 22px/1.1 "Space Grotesk",sans-serif;margin:0 0 6px;color:var(--cob)}
+.panel dl{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:15px}
+.panel dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section class="band"><div class="wrap">
+  <h2 id="siteTitle">Where the claim is up to on site</h2><p class="mute" style="margin:-6px 0 12px;font-size:14px">Claimed to date is cumulative, as calculated in the spreadsheet tabs. Tap a level for its detail.</p>
+  <div class="tabs" id="tabs" role="group" aria-label="Claim item"></div>
+  <div class="site">
+    <div>
+      <div class="fig" id="fig"><svg id="svg" role="img" aria-label="Elevation of towers A, B and C over the basement levels"></svg></div>
+      <div class="legend"><span><i style="background:var(--done)"></i>Claimed / complete</span><span><i style="background:linear-gradient(90deg,var(--done) 50%,var(--empty) 50%)"></i>Part complete (shaded by %)</span><span><i style="background:var(--empty)"></i>Not yet claimed</span></div>
+    </div>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.grp td{font-weight:600;background:var(--zone);color:var(--cob)}tr.tot td{font-weight:600;border-top:3px solid var(--ink)}
+.box{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--bg)}
+.bar{height:10px;border-radius:5px;background:var(--empty);overflow:hidden;min-width:80px}.bar i{display:block;height:100%;background:var(--done)}
+.pc{width:56px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:32px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap box">
+  <h2>Claim breakdown</h2>
+  <table class="stack"><thead><tr><th>Item</th><th>Progress</th><th class="pc num">%</th><th class="num">Claimed to date</th><th class="num">Item value</th></tr></thead><tbody id="lines"></tbody></table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div class="box"><h2>Site establishment</h2><table class="stack"><thead><tr><th>Item</th><th>Status</th><th class="pc num">%</th><th class="num">Claim</th></tr></thead><tbody id="site"></tbody></table><p class="mute" id="siteNote" style="font-size:14px"></p></div>
+  <div class="box"><h2>Project management schedule</h2><p class="mute" style="margin-top:-6px;font-size:15px">Pre-arranged 5% increments each month.</p><div id="pm"></div></div>
+</div></section>
+
+<style>.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}.mini>div{border:1px solid var(--line);border-radius:14px;padding:16px}.mini h3{font:600 18px/1.2 "Space Grotesk",sans-serif;margin:0 0 8px;color:var(--cob)}.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font-size:15px;padding:3px 0}</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Units, switchboards and checklists</h2>
+  <div class="mini" id="mini"></div>
+</div></section>
+
+<footer class="band mute" style="font-size:13px;border-top:6px solid #16794b;box-shadow:inset 0 3px 0 #dfc914"><div class="wrap" id="foot">Figures are read straight from the spreadsheet. Nothing is uploaded.</div></footer>
+
+<script>
+// Reads the Progress Claim workbook (ExcelJS Workbook) into one plain object.
+// Coloured cells in the spreadsheet are how levels are marked as claimed,
+// so this reads cell fills as well as values.
+function parseClaim(wb) {
+  const sh = n => wb.getWorksheet(n);
+  const num = x => (typeof x === 'number' && isFinite(x) ? x : 0);
+  function v(ws, a) {
+    if (!ws) return null;
+    let x = ws.getCell(a).value;
+    if (x && typeof x === 'object') {
+      if (x instanceof Date) return x.toISOString().slice(0, 10);
+      if ('result' in x) x = x.result;
+      else if ('formula' in x || 'sharedFormula' in x) x = null;
+      else if (x.richText) x = x.richText.map(r => r.text).join('');
+      else if ('text' in x) x = x.text;
+      if (x && typeof x === 'object' && x.error) x = null;
+    }
+    return x;
+  }
+  const n = (ws, a) => num(v(ws, a));
+  const s = (ws, a) => { const x = v(ws, a); return x == null ? '' : String(x).trim(); };
+  function fill(ws, a) {
+    if (!ws) return null;
+    const f = ws.getCell(a).fill;
+    if (!f || f.type !== 'pattern' || !f.pattern || f.pattern === 'none') return null;
+    const c = f.fgColor || {};
+    return c.argb ? 'rgb:' + c.argb : c.theme != null ? 'theme:' + c.theme : 'filled';
+  }
+  const towers = [
+    { id: 'A', levels: 23 }, { id: 'B', levels: 7 }, { id: 'C', levels: 22 }
+  ];
+  const baseLevels = ['UG', 'LG', 'B1', 'B2', 'B3'];
+  const out = { sheets: wb.worksheets.map(w => w.name), towers, baseLevels };
+
+  // Summary – unit progress per tower
+  const S = sh('Summary');
+  out.units = [];
+  for (const [row, id] of [[22, 'A'], [12, 'B'], [2, 'C']]) {
+    const head = s(S, 'A' + row);
+    const m = head.match(/(\d+)\s*Units.*?(\d+)\s*Levels/i);
+    const t = { id, heading: head, units: m ? +m[1] : 0, levels: m ? +m[2] : 0, rows: [] };
+    for (let r = row + 1; r <= row + 8; r++) {
+      const label = s(S, 'A' + r);
+      if (label) t.rows.push({ label, count: n(S, 'B' + r), pct: n(S, 'C' + r) });
+    }
+    out.units.push(t);
+  }
+
+  // Design + Project management
+  const D = sh('Design - PM');
+  const dPct = n(D, 'B2');
+  out.design = { pct: dPct, value: n(D, 'C2'), contract: dPct ? n(D, 'C2') / dPct : 250000, label: s(D, 'A2') };
+  const pm = { total: n(D, 'B6'), approved: n(D, 'B8'), thisPct: n(S, 'F4'), thisValue: n(S, 'G4'), schedule: [] };
+  for (let r = 11; r <= 40; r++) {
+    const d = v(D, 'A' + r);
+    if (!d) continue;
+    pm.schedule.push({ month: String(d).slice(0, 7), inc: n(D, 'B' + r), cumPct: n(D, 'D' + r), cum: n(D, 'E' + r) });
+  }
+  out.pm = pm;
+
+  // Site establishment
+  const E = sh('Site Establishment');
+  const site = { total: n(E, 'C2'), before: n(E, 'C3'), beforeNote: s(E, 'A3'), prevPct: n(E, 'B4'), prev: n(E, 'C4'),
+    value: n(E, 'F15'), pct: n(E, 'F16'), items: [] };
+  for (let r = 6; r <= 14; r++) {
+    const name = s(E, 'A' + r);
+    if (name) site.items.push({ name, value: n(E, 'B' + r), pct: n(E, 'C' + r), claim: n(E, 'D' + r), note: s(E, 'E' + r) });
+  }
+  out.site = site;
+
+  // Temporary services
+  const T = sh('Temps');
+  const tb = { count: n(T, 'A14'), value: n(T, 'A15'), pct: n(T, 'A16'), cells: {} };
+  tb.contract = tb.pct ? tb.value / tb.pct : 35000;
+  baseLevels.forEach((lv, i) => {
+    const r = 3 + i * 2;
+    ['A', 'B', 'C'].forEach((z, j) => {
+      const a = 'ABC'[j] + r, f = fill(T, a);
+      tb.cells[lv + '-' + z] = { state: !f ? 0 : f === 'theme:4' ? 1 : 0.5, note: s(T, a).replace(/\s+/g, ' ') };
+    });
+  });
+  const tt = {};
+  [['A', 'F'], ['B', 'H'], ['C', 'J']].forEach(([id, col]) => {
+    const levels = {};
+    for (let r = 4; r <= 26; r++) {
+      const lv = s(T, 'E' + r);
+      if (lv && fill(T, col + r)) levels[lv] = 1;
+    }
+    const value = n(T, col + 34), pct = n(T, col + 31);
+    tt[id] = { done: n(T, col + 29), of: n(T, col + 30), value, pct, contract: pct ? value / pct : 0, levels };
+  });
+  out.temps = { basement: tb, towers: tt };
+
+  // Deckwork
+  const K = sh('Deckwork');
+  const db = { levels: {} };
+  baseLevels.forEach((lv, i) => {
+    const r = 4 + i * 2;
+    db.levels[s(K, 'A' + r) || lv] = { pct: n(K, 'E' + r), value: n(K, 'F' + r), contract: 42000 };
+  });
+  const dt = {};
+  [['A', 'I'], ['B', 'K'], ['C', 'M']].forEach(([id, col]) => {
+    const levels = {};
+    for (let r = 4; r <= 26; r++) {
+      const lv = s(K, 'H' + r), val = n(K, col + r);
+      if (lv && val) levels[lv] = { value: val, claimed: !!fill(K, col + r) };
+    }
+    dt[id] = { claimed: n(K, col + 29), total: n(K, col + 30), levels };
+  });
+  out.deck = { basement: db, towers: dt };
+
+  // Lighting – lower floors
+  const L = sh('Lighting - Lower Floors');
+  const lmap = { 'Basement 3': 'B3', 'Basement 2': 'B2', 'Basement 1': 'B1', 'Lower Ground': 'LG', 'Upper Ground': 'UG' };
+  out.lightLower = {};
+  if (L) for (let r = 1; r <= L.rowCount; r++) {
+    const name = s(L, 'A' + r);
+    if (!lmap[name]) continue;
+    const hdr = r + 1, cols = {};
+    for (let c = 2; c <= 12; c++) {
+      const h = s(L, String.fromCharCode(64 + c) + hdr);
+      if (h && !cols[h]) cols[h] = String.fromCharCode(64 + c);
+    }
+    const tc = cols['Total'];
+    const stages = [];
+    let contract = 0, value = 0;
+    for (let k = 3; k <= 5; k++) {
+      const rr = r + k, b = n(L, 'B' + rr), cnt = n(L, tc + rr), of = n(L, tc + (r + 2));
+      const pct = of ? cnt / of : 0, cl = pct * b;
+      stages.push({ stage: s(L, 'A' + rr), contract: b, count: cnt, of, value: cl, pct });
+      contract += b; value += cl;
+    }
+    const notes = [];
+    for (let k = 1; k <= 5; k++) { const x = s(L, 'L' + (r + k)); if (x) notes.push(x); }
+    out.lightLower[lmap[name]] = { stages, contract, value, pct: stages.reduce((a, b) => a + b.pct, 0) / 3, notes };
+  }
+
+  // Lighting – towers (units supplied per level)
+  const LT = sh('Lighting - Towers');
+  const lt = {};
+  [['A', 'A', 'B', 'C', 'E'], ['B', 'G', 'H', 'I', 'K'], ['C', 'M', 'N', 'O', 'Q']].forEach(([id, lc, tcol, sc, cc]) => {
+    const levels = {};
+    for (let r = 5; r <= 28; r++) {
+      const lv = s(LT, lc + r);
+      if (lv) levels[lv] = { units: n(LT, tcol + r), supplied: n(LT, sc + r), value: n(LT, cc + r) };
+    }
+    lt[id] = { levels, value: n(LT, cc + 30) };
+  });
+  out.lightTowers = lt;
+
+  // Submains
+  const U = sh('Submains - Units');
+  out.submains = {};
+  [['A', 'C', 'J'], ['B', 'E', 'L'], ['C', 'G', 'N']].forEach(([id, uc, bc]) => {
+    out.submains[id] = {
+      units: n(U, uc + 5), unitsOf: n(U, uc + 6), unitsValue: n(U, uc + 10),
+      bus: n(U, bc + 29), busOf: n(U, bc + 30), busValue: n(U, bc + 34)
+    };
+  });
+
+  // Apartments checklist
+  const AP = sh('Apartments');
+  out.apartments = {};
+  [['A', 1], ['B', 7], ['C', 13]].forEach(([id, c0]) => {
+    const col = k => String.fromCharCode(64 + c0 + k);
+    const t = { units: 0, submains: 0, nbn: 0, intercom: 0 };
+    if (AP) for (let r = 2; r <= AP.rowCount; r++) {
+      if (!s(AP, col(0) + r)) continue;
+      t.units++;
+      if (v(AP, col(1) + r) === true) t.submains++;
+      if (v(AP, col(2) + r) === true) t.nbn++;
+      if (v(AP, col(3) + r) === true) t.intercom++;
+    }
+    out.apartments[id] = t;
+  });
+
+  // Switchboards
+  const SB = sh('Switchboards');
+  const sb = [];
+  const grab = (title, nc, dc, ic, r0, r1) => {
+    const g = { title, total: 0, delivered: 0, installed: 0 };
+    for (let r = r0; r <= r1; r++) {
+      if (!s(SB, nc + r)) continue;
+      g.total++;
+      if (s(SB, dc + r)) g.delivered++;
+      if (s(SB, ic + r)) g.installed++;
+    }
+    sb.push(g);
+  };
+  if (SB) {
+    grab('Main switchboards', 'B', 'D', 'E', 3, 8);
+    grab('House distribution boards', 'B', 'D', 'E', 11, 28);
+    grab('Meter panels', 'H', 'J', 'K', 3, 28);
+  }
+  out.switchboards = sb;
+
+  // Claim lines (cumulative, as the spreadsheet calculates them)
+  const lines = [];
+  const add = (group, item, value, contract, pct) => lines.push({ group, item, value, contract, pct: pct != null ? pct : contract ? value / contract : null });
+  add('Preliminaries', 'Design', out.design.value, out.design.contract, out.design.pct);
+  add('Preliminaries', 'Project management', pm.thisValue, pm.total, pm.thisPct);
+  add('Preliminaries', 'Site establishment', site.value, site.total, site.pct);
+  add('Temporary services', 'Basement', tb.value, tb.contract, tb.pct);
+  for (const t of towers) add('Temporary services', 'Tower ' + t.id, tt[t.id].value, tt[t.id].contract, tt[t.id].pct);
+  for (const lv of baseLevels) { const d = db.levels[lv]; if (d) add('Deckwork', 'Basement ' + lv, d.value, d.contract, d.pct); }
+  for (const t of towers) add('Deckwork', 'Tower ' + t.id, dt[t.id].claimed, dt[t.id].total);
+  for (const lv of baseLevels) { const l = out.lightLower[lv]; if (l) add('Lighting', 'Lower floors ' + lv, l.value, l.contract, l.pct); }
+  for (const t of towers) add('Lighting', 'Tower ' + t.id + ' supply', lt[t.id].value, null, null);
+  for (const t of towers) { const u = out.submains[t.id]; add('Submains', 'Tower ' + t.id + ' units', u.unitsValue, u.unitsOf * 1300, u.unitsOf ? u.units / u.unitsOf : 0); }
+  for (const t of towers) { const u = out.submains[t.id]; add('Submains', 'Tower ' + t.id + ' busduct', u.busValue, u.busOf * 400, u.busOf ? u.bus / u.busOf : 0); }
+  out.lines = lines;
+  out.total = lines.reduce((a, b) => a + b.value, 0);
+  return out;
+}
+if (typeof module !== 'undefined') module.exports = { parseClaim };
+
+</script>
+<script>
+{
+const SNAPSHOT = /*__SNAPSHOT__*/null;
+const $ = id => document.getElementById(id);
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = x => (x || 0).toLocaleString('en-AU', {style:'currency', currency:'AUD', maximumFractionDigits:0});
+const pct = x => x == null ? '–' : Math.round(x * 1000) / 10 + '%';
+const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let D = null, file = '', layer = store.get('pc-layer') || 'temps', sel = null;
+
+const LAYERS = {
+  temps: {name:'Temporary services', tower(t, lv){return D.temps.towers[t].levels[lv] ? {f:1, txt:'Temps complete'} : {f:0, txt:'Not yet claimed'}},
+    base(lv, z){const c = D.temps.basement.cells[lv+'-'+z] || {state:0}; return {f:c.state, txt:c.state===1?'Complete':c.state?'Part claimed':'Not yet claimed', note:c.state>0&&c.state<1?c.note:''}},
+    sum(){const t=D.temps; return [['Basement', t.basement.count+' of 15 zones', t.basement.value], ...D.towers.map(x=>['Tower '+x.id, t.towers[x.id].done+' of '+t.towers[x.id].of+' levels', t.towers[x.id].value])]}},
+  deck: {name:'Deckwork', tower(t, lv){const l = D.deck.towers[t].levels[lv]; return l ? {f:l.claimed?1:0, txt:l.claimed?'Claimed':'Not yet claimed', val:l.value} : {f:0, txt:'No value on this level'}},
+    base(lv){const l = D.deck.basement.levels[lv] || {pct:0}; return {f:l.pct, txt:pct(l.pct)+' complete', val:l.contract}},
+    sum(){return [['Basements', '', Object.values(D.deck.basement.levels).reduce((a,b)=>a+b.value,0)], ...D.towers.map(x=>{const t=D.deck.towers[x.id];return ['Tower '+x.id, money(t.claimed)+' of '+money(t.total), t.claimed]})]}},
+  light: {name:'Lighting', tower(t, lv){const l = D.lightTowers[t].levels[lv]; if(!l||!l.units) return {f:0, txt:'No data'}; return {f:l.supplied/l.units, txt:l.supplied+' of '+l.units+' units supplied', val:l.value}},
+    base(lv){const l = D.lightLower[lv]; if(!l) return {f:0, txt:'No data'}; return {f:l.pct, txt:pct(l.pct)+' average', stages:l.stages, notes:l.notes}},
+    sum(){return [...D.baseLevels.map(lv=>[lv, pct(D.lightLower[lv]?.pct), D.lightLower[lv]?.value||0]), ...D.towers.map(x=>['Tower '+x.id+' supply', '', D.lightTowers[x.id].value])]}},
+  bus: {name:'Busduct submains', tower(t, lv){const s=D.submains[t]; const k=+lv.slice(1); return {f: lv[0]==='L' && k<=s.bus ? 1 : 0, txt: s.bus+' of '+s.busOf+' levels run (count only)'}},
+    base(){return {f:0, txt:'Not tracked on this tab', na:true}},
+    sum(){return D.towers.map(x=>{const s=D.submains[x.id];return ['Tower '+x.id, s.bus+' of '+s.busOf+' levels', s.busValue]})}}
+};
+
+function figs(){
+  const g = {};
+  D.lines.forEach(l => g[l.group] = (g[l.group]||0) + l.value);
+  $('figs').innerHTML = `<div class="lead"><span>Claimed to date</span><b>${money(D.total)}</b></div>` +
+    Object.entries(g).map(([k,v]) => `<div><span>${esc(k)}</span><b>${money(v)}</b></div>`).join('');
+}
+
+function tabs(){
+  $('tabs').innerHTML = Object.entries(LAYERS).map(([k,v]) => `<button type="button" data-k="${k}" aria-pressed="${k===layer}">${v.name}</button>`).join('');
+}
+
+function draw(){
+  const svg = $('svg'); if(!D){svg.innerHTML=''; return}
+  const W = svg.clientWidth, H = svg.clientHeight, L = LAYERS[layer], narrow = W < 520;
+  if (W < 200 || H < 200) return;
+  const lab = narrow ? 30 : 44, gap = narrow ? 10 : 28, top = 28, baseN = D.baseLevels.length, maxL = Math.max(...D.towers.map(t=>t.levels));
+  const lh = (H - top - 16) / (maxL + baseN + 0.6), tw = (W - lab - gap * 4) / 3, ground = top + maxL * lh;
+  let o = '<defs><pattern id="na" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--empty)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--line)" stroke-width="3"/></pattern></defs>';
+  const cell = (x, y, w, h, r, id) => {
+    const f = Math.max(0, Math.min(1, r.f || 0));
+    return `<rect class="lv${sel===id?' sel':''}" data-id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" fill="${r.na?'url(#na)':'var(--empty)'}" rx="1.5"/>` +
+      (f ? `<rect x="${x}" y="${y}" width="${w*f}" height="${h}" fill="var(--done)" rx="1.5" pointer-events="none"/>` : '');
+  };
+  D.towers.forEach((t, i) => {
+    const x = lab + gap + i * (tw + gap);
+    for (let k = 1; k <= t.levels; k++) {
+      const lv = 'L' + k, y = ground - k * lh;
+      o += cell(x, y + 1, tw, lh - 2, L.tower(t.id, lv), t.id + '|' + lv);
+    }
+    o += `<text x="${x + tw/2}" y="${ground - t.levels*lh - 8}" text-anchor="middle" style="font-family:'Space Grotesk',Inter,sans-serif" font-weight="600" font-size="${narrow?15:19}" fill="var(--ink)">Tower ${t.id}</text>`;
+    D.baseLevels.forEach((lv, j) => {
+      const y = ground + 0.6*lh + j * lh;
+      o += cell(x - gap/2 + 1, y + 1, tw + gap - 2, lh - 2, L.base(lv, t.id), 'base|' + lv + '|' + t.id);
+    });
+  });
+  o += `<line x1="${lab}" x2="${W}" y1="${ground + 0.3*lh}" y2="${ground + 0.3*lh}" stroke="var(--ink)" stroke-width="2"/>`;
+  const step = narrow ? 4 : lh < 16 ? 2 : 1;
+  for (let k = 1; k <= maxL; k += (k === 1 ? step - 1 || 1 : step)) o += `<text x="${lab - 6}" y="${ground - k*lh + lh/2 + 4}" text-anchor="end" font-size="12" fill="var(--mute)">L${k}</text>`;
+  D.baseLevels.forEach((lv, j) => o += `<text x="${lab - 6}" y="${ground + 0.6*lh + j*lh + lh/2 + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${lv}</text>`);
+  svg.innerHTML = o;
+}
+
+function panel(){
+  const L = LAYERS[layer]; let h = `<h3>${L.name}</h3>`;
+  if (sel) {
+    const p = sel.split('|'), r = p[0]==='base' ? L.base(p[1], p[2]) : L.tower(p[0], p[1]);
+    const where = p[0]==='base' ? (layer==='temps' ? p[1]+' · zone '+p[2] : p[1]+' (whole level)') : 'Tower '+p[0]+' · '+p[1];
+    h += `<p style="margin:0"><b>${esc(where)}</b><br>${esc(r.txt)}${r.val!=null?'<br>Level value '+money(r.val):''}${r.note?'<br><span class="mute">'+esc(r.note)+'</span>':''}</p>`;
+    if (r.stages) h += '<dl>' + r.stages.map(s=>`<dt>${esc(s.stage)}</dt><dd>${s.count}/${s.of} · ${money(s.value)}</dd>`).join('') + '</dl>' + (r.notes||[]).map(n=>`<p class="mute" style="margin:8px 0 0;font-size:14px">${esc(n)}</p>`).join('');
+    h += '<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">';
+  } else h += '<p class="mute" style="margin:0 0 12px;font-size:15px">Tap any level for its detail.</p>';
+  h += '<dl>' + L.sum().map(([a,b,c]) => `<dt>${esc(a)}${b?'<br><span class="mute" style="font-size:13px">'+esc(b)+'</span>':''}</dt><dd>${money(c)}</dd>`).join('') + '</dl>';
+  $('panel').innerHTML = h;
+}
+
+function tables(){
+  let g = '', rows = '';
+  D.lines.forEach(l => {
+    if (l.group !== g) {
+      g = l.group;
+      const sub = D.lines.filter(x => x.group === g).reduce((a,b) => a + b.value, 0);
+      rows += `<tr class="grp"><td>${esc(g)}</td><td></td><td></td><td class="num">${money(sub)}</td><td></td></tr>`;
+    }
+    const p = l.pct == null ? null : Math.max(0, Math.min(1, l.pct));
+    rows += `<tr><td>${esc(l.item)}</td><td>${p==null?'<span class="mute">–</span>':`<div class="bar"><i style="width:${p*100}%"></i></div>`}</td><td class="num pc">${pct(l.pct)}</td><td class="num">${money(l.value)}</td><td class="num">${l.contract?money(l.contract):'–'}</td></tr>`;
+  });
+  $('lines').innerHTML = rows + `<tr class="tot"><td>Total</td><td></td><td></td><td class="num">${money(D.total)}</td><td></td></tr>`;
+  const s = D.site;
+  $('site').innerHTML = s.items.map(i => `<tr><td>${esc(i.name)}</td><td>${i.note?`<span class="pill ${i.pct>=1?'ok':'new'}">${esc(i.note)}</span>`:'<span class="mute">–</span>'}</td><td class="num pc">${pct(i.pct)}</td><td class="num">${money(i.claim)}</td></tr>`).join('');
+  $('siteNote').textContent = `Plus ${money(s.before)} claimed before this sheet (${s.beforeNote.toLowerCase()}). Claimable now ${money(s.value)} of ${money(s.total)} (${pct(s.pct)}).`;
+  const pm = D.pm;
+  $('pm').innerHTML = `<div class="row"><span>Total</span><b class="num">${money(pm.total)}</b></div><div class="row"><span>Approved to date</span><b class="num">${money(pm.approved)}</b></div><div class="row"><span>This claim</span><b class="num">${money(pm.thisValue)} (${pct(pm.thisPct)})</b></div>` +
+    '<div style="margin-top:12px">' + pm.schedule.map(m => {
+      const st = m.cum <= pm.approved + 1 ? 1 : Math.abs(m.cum - pm.thisValue) < 1 ? 0.5 : 0;
+      const [y, mo] = m.month.split('-');
+      return `<div class="row" style="align-items:center"><span style="width:70px">${new Date(+y, +mo-1, 1).toLocaleDateString('en-AU',{month:'short',year:'2-digit'})}</span><div class="bar" style="flex:1"><i style="width:${m.cumPct*100}%;${st===0?'background:var(--line)':st===0.5?'background:var(--vis)':''}"></i></div><span class="num" style="width:96px">${money(m.cum)}</span></div>`;
+    }).join('') + '</div><p class="mute" style="font-size:14px">Green: approved. Gold: this claim.</p>';
+  const mini = [];
+  D.units.forEach(t => mini.push(`<div><h3>${esc(t.heading)}</h3>${t.rows.map(r=>`<div class="row"><span>${esc(r.label)}</span><span class="num">${r.count} · ${pct(r.pct)}</span></div>`).join('')}</div>`));
+  mini.push(`<div><h3>Apartment checklist</h3>${D.towers.map(t=>{const a=D.apartments[t.id];return `<div class="row"><span>Tower ${t.id} (${a.units} units)</span><span class="num">${a.submains} / ${a.nbn} / ${a.intercom}</span></div>`}).join('')}<p class="mute" style="font-size:13px;margin:6px 0 0">Submains / NBN conduit / intercom ticked</p></div>`);
+  mini.push(`<div><h3>Switchboards</h3>${D.switchboards.map(b=>`<div class="row"><span>${esc(b.title)} (${b.total})</span><span class="num">${b.delivered} delivered · ${b.installed} installed</span></div>`).join('')}</div>`);
+  $('mini').innerHTML = mini.join('');
+}
+
+function render(){
+  if (!D) { $('figs').innerHTML = '<div class="lead"><span>Claimed to date</span><b>Load a spreadsheet</b></div>'; $('panel').innerHTML = '<h3>No claim loaded</h3><p>Use “Load spreadsheet” at the top, or drop the .xlsx file anywhere on this page.</p>'; return }
+  figs(); tabs(); draw(); panel(); tables();
+  $('sub').textContent = file || 'no claim loaded';
+  $('foot').textContent = 'Figures read from ' + (file || 'the spreadsheet') + '. Claimed amounts are cumulative to date. The file is read on this device and nothing is uploaded.';
+}
+
+let xlsLib = null;
+function loadLib(){
+  if (window.ExcelJS) return Promise.resolve();
+  if (xlsLib) return xlsLib;
+  xlsLib = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; s.onload = ok; s.onerror = () => no(new Error('Could not load the spreadsheet reader. Check the internet connection.')); document.head.appendChild(s); });
+  return xlsLib;
+}
+async function openFile(f){
+  if (!f) return;
+  $('status').textContent = 'Reading ' + f.name + '…';
+  try {
+    await loadLib();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await f.arrayBuffer());
+    if (!wb.getWorksheet('Summary') || !wb.getWorksheet('Temps')) throw new Error('This file does not have the Summary and Temps tabs of the progress claim.');
+    D = parseClaim(wb); file = f.name; sel = null;
+    store.set('pc-last', {D, file});
+    $('status').textContent = 'Loaded ' + f.name + '.';
+    render();
+  } catch (e) { $('status').textContent = e.message || 'Could not read that file.'; }
+}
+
+$('file').addEventListener('change', e => openFile(e.target.files[0]));
+document.querySelector('.load').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); openFile(e.dataTransfer.files[0]); });
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; layer = b.dataset.k; store.set('pc-layer', layer); sel = null; tabs(); draw(); panel(); });
+$('svg').addEventListener('click', e => { const r = e.target.closest('rect.lv'); if (!r) return; sel = r.dataset.id; draw(); panel(); });
+const t = $('proj'); const saved = store.get('pc-title'); if (saved) t.textContent = saved;
+t.addEventListener('input', () => store.set('pc-title', t.textContent.trim()));
+t.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
+if (!LAYERS[layer]) layer = 'temps';
+const last = store.get('pc-last');
+if (last && last.D) { D = last.D; file = last.file; } else if (SNAPSHOT) { D = SNAPSHOT.D; file = SNAPSHOT.file; }
+render();
+const ro = new ResizeObserver(draw); ro.observe($('fig'));
+}
+</script>
+</body>
+</html>
