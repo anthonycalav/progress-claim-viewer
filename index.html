@@ -96,7 +96,7 @@ input.f.w5{width:5.5em}input.f.w6{width:6.5em}input.f.w8{width:8.5em}input.f.w10
 .empty{text-align:center;padding:60px 16px}.empty p{max-width:560px;margin:10px auto 18px;color:var(--mute)}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 14px;margin-bottom:12px}.kv label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .lvcols{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.lvcols.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,620px),1fr))}
-.feeds{font-size:12px;color:var(--mute);margin:4px 0 10px}.feeds a{color:var(--cob)}#view a:not(.btn):not(.row):not(.sec):not(.pill){color:var(--cob)}
+.cgrid th,.cgrid td{text-align:center}.cgrid th:first-child,.cgrid td:first-child{text-align:left}.cgrid input.f{display:block;margin:0 auto;text-align:center!important}.feeds{font-size:12px;color:var(--mute);margin:4px 0 10px}.feeds a{color:var(--cob)}#view a:not(.btn):not(.row):not(.sec):not(.pill){color:var(--cob)}
 </style>
 <main id="view"></main>
 </div>
@@ -553,7 +553,7 @@ function siteInputs(p){
       h += sub('Temps – zones complete on ' + lv) + `<div style="display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px">${ZONES.map(z => `<label>${ck(`w.temps.basement.${lv}-${z}.done`, lv + ' zone ' + z)} Zone ${z}</label>`).join('')}</div>`;
       if (W.deck.basement[lv]) h += sub('Deckwork') + `<div class="kv" style="margin:0"><label>% complete${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</label></div>`;
       const L = W.lightLower[lv];
-      if (L) { const x = R.w.ll[lv]; h += sub('Lighting – fittings') + `<div class="scroll"><table><thead><tr><th></th>${L.types.map(ty => `<th class="num">${esc(ty)}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody><tr><td>Totals on level</td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>`; }
+      if (L) { const x = R.w.ll[lv]; h += sub('Lighting – fittings') + `<div class="scroll"><table class="cgrid"><thead><tr><th></th>${L.types.map(ty => `<th>${esc(ty)}</th>`).join('')}<th>Total</th><th>%</th></tr></thead><tbody><tr><td>Totals on level</td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td>${x.stages[0].of}</td><td></td></tr>${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td>${x.stages[i].count}</td><td>${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>`; }
     }
   } else if (b) {
     if (lv === 'TEMP') { h += sub('Temps – levels complete') + `<div style="display:flex;flex-wrap:wrap;gap:6px 14px">${Array.from({length: TOWERS.find(t => t.id === b).levels}, (_, k) => 'L' + (k + 1)).map(l => `<label style="font-size:13px">${ck(`w.temps.towers.${b}.levels.${l}`, 'Temps ' + l)} ${l}</label>`).join('')}</div>`; }
@@ -772,9 +772,9 @@ V.submains = () => { FIG = null; const W = S.w;
 V['light-lower'] = () => { FIG = null;
   return head('Lighting - Lower Floors', 'Fittings roughed in, supplied and fitted off on each level. These counts give the done-on-site % for each level\'s Rough in, Lighting Supply and Fit Off claim lines.', null) + feeds('light-lower') +
   `<div class="lvcols wide">${LL_LEVELS.map(([lv, name]) => { const L = S.w.lightLower[lv]; if (!L) return ''; const x = R.w.ll[lv]; const ln = R.lines.filter(y => y.sec.bld === 'LF' && y.sec.lv === lv && y.work && y.work.src === 'light-lower');
-    return `<div class="box top"><h3>${esc(name)}</h3><div class="scroll"><table><thead><tr><th></th>${L.types.map((t, k) => `<th class="num">${f(`w.lightLower.${lv}.types.${k}`, 'text', 'w6')}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody>
-    <tr><td><b>Totals</b></td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>
-    ${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>
+    return `<div class="box top"><h3>${esc(name)}</h3><div class="scroll"><table class="cgrid"><thead><tr><th></th>${L.types.map((t, k) => `<th>${f(`w.lightLower.${lv}.types.${k}`, 'text', 'w6')}</th>`).join('')}<th>Total</th><th>%</th></tr></thead><tbody>
+    <tr><td><b>Totals</b></td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td>${x.stages[0].of}</td><td></td></tr>
+    ${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td>${x.stages[i].count}</td><td>${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>
     <table style="margin-top:8px"><tbody>${ln.map(y => `<tr class="${y.flag === 'over' ? 'moved' : ''}"><td>${esc(y.line.id)} ${esc(y.line.desc)}</td><td class="num">Done ${pcn(y.work.pctR)}</td><td class="num">Claimed ${pcn(y.pct)}${y.flag === 'over' ? ' <span class="pill bad">above done</span>' : y.held >= .5 ? ' <span class="pill new">held ' + money(y.held) + '</span>' : ' ✓'}</td></tr>`).join('')}</tbody></table>
     <label class="note" style="display:block">Notes<textarea class="f inp" data-p="w.lightLower.${lv}.notes" data-t="text">${esc(L.notes)}</textarea></label></div>`; }).join('')}</div>`; };
 
