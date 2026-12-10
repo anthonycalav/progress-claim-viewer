@@ -338,16 +338,16 @@ function calc(S) {
   // which workings figure supports a claim line
   function work(sec, line) {
     const d = line.desc, b = sec.bld, lv = sec.lv;
-    if (lv === 'GEN' && /^design$/i.test(d)) return { pct: num(W.design.pct), src: 'design', how: 'Design % on the Design - PM tab' };
-    if (lv === 'GEN' && /preliminaries|site establishment/i.test(d) && num(W.site.total)) return { pct: R.w.site.pct, src: 'site', how: 'Site Establishment items claimable ÷ total' };
-    if (lv === 'ADD' && /project management/i.test(d) && R.w.pm != null) return { pct: R.w.pm, src: 'design', how: 'PM schedule month ' + (cur && cur.month || '') };
+    if (lv === 'GEN' && /^design$/i.test(d)) return { pct: num(W.design.pct), src: 'design', how: 'Design % on the Design - PM tab', say: 'Design ' + pcTxt(num(W.design.pct)) + ' complete' };
+    if (lv === 'GEN' && /preliminaries|site establishment/i.test(d) && num(W.site.total)) return { pct: R.w.site.pct, src: 'site', how: 'Site Establishment items claimable ÷ total', say: 'Site establishment items ' + pcTxt(R.w.site.pct) + ' complete' };
+    if (lv === 'ADD' && /project management/i.test(d) && R.w.pm != null) return { pct: R.w.pm, src: 'design', how: 'PM schedule month ' + (cur && cur.month || ''), say: 'Pre-arranged monthly PM schedule' + (cur && cur.month ? ' to ' + cur.month : '') };
     if (lv === 'TEMP' && b === 'LF' && R.w.tempsBase.contract) return { pct: R.w.tempsBase.pct, src: 'temps', how: R.w.tempsBase.done + ' of ' + R.w.tempsBase.of + ' basement zones complete' };
     if (lv === 'TEMP' && R.w.tempsT[b] && R.w.tempsT[b].contract) return { pct: R.w.tempsT[b].pct, src: 'temps', how: R.w.tempsT[b].done + ' of ' + R.w.tempsT[b].of + ' levels complete' };
-    if (/^deckwork/i.test(d) && b === 'LF' && W.deck.basement[lv]) return { pct: num(W.deck.basement[lv].pct), src: 'deck', how: 'Deckwork % for ' + lv };
+    if (/^deckwork/i.test(d) && b === 'LF' && W.deck.basement[lv]) return { pct: num(W.deck.basement[lv].pct), src: 'deck', how: 'Deckwork % for ' + lv, say: num(W.deck.basement[lv].pct) >= 1 ? 'Deck complete' : 'Deckwork ' + pcTxt(W.deck.basement[lv].pct) + ' complete' };
     if (b === 'LF' && R.w.ll[lv]) {
       const x = R.w.ll[lv], L = W.lightLower[lv];
-      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[0].pct)} (${x.stages[0].count}/${x.stages[0].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.rough)}` };
-      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[2].pct)} (${x.stages[2].count}/${x.stages[2].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.fit)}` };
+      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[0].pct)} (${x.stages[0].count}/${x.stages[0].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.rough)}`, say: `Lighting: ${x.stages[0].count} of ${x.stages[0].of} fittings roughed in · power rough-in ${num(L.power.rough) >= 1 ? 'complete' : pcTxt(L.power.rough)}` };
+      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[2].pct)} (${x.stages[2].count}/${x.stages[2].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.fit)}`, say: `Lighting: ${x.stages[2].count} of ${x.stages[2].of} fittings fitted off · power fit-off ${num(L.power.fit) >= 1 ? 'complete' : pcTxt(L.power.fit)}` };
       if (/^lighting supply/i.test(d)) return { pct: x.supply, src: 'light-lower', how: `${x.stages[1].count} of ${x.stages[1].of} fittings supplied` };
     }
     if (/^lighting supply/i.test(d) && W.lightTowers[b] && W.lightTowers[b][lv] && num(W.lightTowers[b][lv].units)) { const x = W.lightTowers[b][lv]; return { pct: pct(num(x.supplied), num(x.units)), src: 'light-towers', how: `${x.supplied} of ${x.units} units supplied` }; }
@@ -417,7 +417,7 @@ let S = st.get(KEY) || (SAMPLE ? JSON.parse(JSON.stringify(SAMPLE)) : null), R =
 let openSec = new Set(st.get('pc3-open') || []), svB = 'all', svOnly = '', internal = !!st.get('pc3-internal');
 let tab = 'overview', sel = st.get('pc3-sel') || 'C|L4', trade = 'all', mode = window.__mode = 'claimed', aptT = 'A', aptQ = '', schQ = '', schB = 'all', schOnly = '';
 
-const PAGES = [['Claim',[['overview','Overview'],['site','Site View'],['schedule','Claim schedule'],['history','Claim history'],['report','Payapps backup report']]],
+const PAGES = [['Claim',[['overview','Overview'],['site','Site View'],['schedule','Claim schedule'],['history','Claim history'],['report','Claim report']]],
   ['Spreadsheet tabs',[['design','Design - PM'],['site-est','Site Establishment'],['temps','Temps'],['deck','Deckwork'],['apartments','Apartments'],['submains','Submains - Units'],['light-lower','Lighting - Lower Floors'],['light-towers','Lighting - Towers'],['switchboards','Switchboards'],['infra','Submains - Infrastructure'],['trays','Containment - Trays']]],
   ['Files',[['files','Claim details & files']]]];
 const ALL = PAGES.flatMap(g => g[1]);
@@ -661,39 +661,61 @@ V.history = () => {
 
 V.report = () => {
   FIG = 1;
-  const byLv = {}; R.moved.forEach(x => { (byLv[x.si] = byLv[x.si] || []).push(x); });
-  const order = Object.keys(byLv).map(Number).sort((a, b) => a - b);
+  const B = !internal;   // builder copy unless the internal copy is chosen
+  const bySec = {}; R.moved.forEach(x => { (bySec[x.si] = bySec[x.si] || []).push(x); });
+  const order = Object.keys(bySec).map(Number).sort((a, b) => a - b);
   const secT = si => esc(S.claim.secs[si].name);
   const lastNo = lastPc().replace(/^PC/, ''), prevLbl = S.claim.hist.length ? `PC1–PC${lastNo}` : 'previous claims';
   const pay = S.meta.payapps === '' || S.meta.payapps == null ? null : +S.meta.payapps;
   const dPay = pay == null ? null : Math.round((pay - R.this) * 100) / 100;
+  const over = x => x.flag === 'over';
+  // what was done on site, in words, for each line
   const basis = x => {
-    if (x.work) return { txt: `${esc(x.work.how)} = <b>${pcn(x.work.pctR)}</b>`, ok: x.flag !== 'over' };
-    if (x.done != null) return { txt: `Done on site ${pcn(x.done)}`, ok: x.flag !== 'over' };
-    if (x.trade === 'deck' && x.pct >= 100) return { txt: 'Deck complete – ticked on the Deckwork tab', ok: true };
-    if (x.line.note) return { txt: 'See note', ok: true };
-    return { txt: '<span class="mute">No workings – add a note</span>', ok: null };
+    const note = x.line.note ? esc(x.line.note) : '';
+    if (B && over(x)) return note;                       // builder copy: no site figure that is below the claim
+    if (x.work) return `${esc(B ? (x.work.say || x.work.how) : x.work.how)}${B ? '' : ` = <b>${pcn(x.work.pctR)}</b>`}${note ? `<div>${note}</div>` : ''}`;
+    if (x.trade === 'deck' && x.pct >= 100) return `Deck complete${note ? `<div>${note}</div>` : ''}`;
+    if (!B && x.done != null) return `Done on site ${pcn(x.done)}${note ? `<div>${note}</div>` : ''}`;
+    return note;
   };
-  const status = (x, b) => b.ok === true ? '<span class="pill ok">Supported</span>' : b.ok === false ? `<span class="pill bad">Done on site ${pcn(x.doneEff)}</span>` : '<span class="pill new">Note needed</span>';
-  const nOk = R.moved.filter(x => basis(x).ok === true).length, nBad = R.moved.filter(x => basis(x).ok === false).length, nNote = R.moved.length - nOk - nBad;
-  const rows = order.map(k => { const L = byLv[k];
-    return `<tr class="grp"><td colspan="7">${secT(k)}</td><td class="num">${money2(L.reduce((a, x) => a + x.this, 0))}</td>${internal ? '<td></td>' : ''}<td></td></tr>` + L.map(x => { const bs = basis(x); return `<tr><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}<br><small class="mute">${money2(x.prev)}</small></td><td class="num"><b>${pcn(x.pct)}</b></td><td class="num">${money2(x.claimed)}</td><td class="num">${pcn(Math.round((x.pct - x.prevPct) * 100) / 100)}</td><td class="num"><b>${money2(x.this)}</b></td>${internal ? `<td class="num">${pcn(x.doneEff)}${x.held >= .5 ? `<br><small style="color:var(--newI)">held ${money2(x.held)}</small>` : ''}</td>` : ''}<td style="font-size:12px;min-width:220px">${status(x, bs)}<div>${bs.txt}</div>${x.line.note ? `<div><b>Note:</b> ${esc(x.line.note)}</div>` : ''}</td></tr>`; }).join(''); }).join('');
-  return `<div class="rep">` + head(`Payapps claim backup – Progress Claim ${esc(S.meta.claimNo)}`, `${esc(S.meta.project)} · ${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) + ' · ' : ''}Prepared by Oxford Electrical Group. All amounts ex GST. Each % below is the cumulative % complete entered against the same item in Payapps.`, money2(R.this), 'This claim') +
-  `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)">Total this claim as entered in Payapps (ex GST)${f('meta.payapps', 'money', 'w10')}</label><label style="font-size:14px;display:flex;gap:6px;align-items:center"><input type="checkbox" class="ck" id="internal" ${internal ? 'checked' : ''}> Internal copy – show work done on site and held back</label><button class="btn pri" data-act="print">Print or save as PDF</button><span class="note" style="margin:0">Type the Payapps total after you enter the claim there; the report then shows whether the two agree.</span></div>
-  <div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="box top"><h3>Reconciliation – app and Payapps</h3><table><thead><tr><th></th><th class="num">App</th><th class="num">Payapps</th></tr></thead><tbody>
-  <tr><td>Revised contract</td><td class="num">${money2(R.revised)}</td><td class="num mute">–</td></tr>
-  <tr><td>Claimed to date</td><td class="num">${money2(R.claimed)}</td><td class="num">${pay == null ? '–' : money2(R.prev + pay)}</td></tr>
-  <tr><td>Less previously approved (${esc(prevLbl)})</td><td class="num">${money2(R.prev)}</td><td class="num">${money2(R.histApproved)}</td></tr>
-  <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td><td class="num">${pay == null ? '<span class="mute">not entered</span>' : money2(pay)}</td></tr>
-  <tr><td>Retention ${pcn(R.retPct)}</td><td class="num">${money2(-R.ret)}</td><td class="num">${pay == null ? '–' : money2(-Math.round(pay * R.retPct) / 100)}</td></tr>
-  <tr><td>This claim less retention</td><td class="num">${money2(R.net)}</td><td class="num">${pay == null ? '–' : money2(pay - Math.round(pay * R.retPct) / 100)}</td></tr>${internal ? `<tr><td colspan="3" class="mute" style="font-size:12px;padding-top:10px">Internal</td></tr><tr><td>Work done on site to date</td><td class="num">${money2(R.doneVal)}</td><td></td></tr><tr><td>Held back (done, not claimed)</td><td class="num">${money2(R.held)}</td><td></td></tr>` : ''}</tbody></table>
-  <div class="row" style="margin-top:8px"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div>
-  <div class="row"><span>App and Payapps this claim</span>${dPay == null ? '<span class="pill new">Payapps total not entered</span>' : Math.abs(dPay) < 0.005 ? '<span class="pill ok">Agree</span>' : Math.abs(dPay) <= 0.05 ? `<span class="pill ok">Agree (rounding ${money2(dPay)})</span>` : `<span class="pill bad">Differ by ${money2(dPay)}</span>`}</div>
-  <div class="row"><span>Lines claimed this month</span><span>${R.moved.length} · <span class="pill ok">${nOk} supported</span> ${nBad ? `<span class="pill bad">${nBad} above work done</span>` : ''} ${nNote ? `<span class="pill new">${nNote} need a note</span>` : ''}</span></div></div>
-  <div class="box top"><h3>This claim by Payapps section</h3>${order.map(k => { return `<div class="row"><span>${secT(k)}</span><span class="num">${money2(byLv[k].reduce((a, x) => a + x.this, 0))}</span></div>`; }).join('')}<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div></div></div>
+  const pill = x => over(x) ? `<span class="pill bad">Done on site ${pcn(x.doneEff)}</span>` : (x.work || (x.trade === 'deck' && x.pct >= 100) || x.line.note || x.done != null) ? '<span class="pill ok">Supported</span>' : '<span class="pill new">Note needed</span>';
+  const noBasis = R.moved.filter(x => !basis(x));
+  const nOver = R.moved.filter(over).length;
+  const rows = order.map(k => { const L = bySec[k];
+    return `<tr class="grp"><td colspan="7">${secT(k)}</td><td class="num">${money2(L.reduce((a, x) => a + x.this, 0))}</td>${B ? '' : '<td></td>'}<td></td></tr>` +
+      L.map(x => `<tr><td class="mute" style="font-size:12px;white-space:nowrap">${lineRef(x)}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.prevPct * 100) / 100)}<br><small class="mute">${money2(x.prev)}</small></td><td class="num"><b>${pcn(x.pct)}</b></td><td class="num">${money2(x.claimed)}</td><td class="num">${pcn(Math.round((x.pct - x.prevPct) * 100) / 100)}</td><td class="num"><b>${money2(x.this)}</b></td>${B ? '' : `<td class="num">${pcn(x.doneEff)}${x.held >= .5 ? `<br><small style="color:var(--newI)">held ${money2(x.held)}</small>` : ''}</td>`}<td style="font-size:12px;min-width:200px">${B ? '' : pill(x)}<div>${basis(x) || (B ? '' : '<span class="mute">No basis – add a note</span>')}</div></td></tr>`).join(''); }).join('');
+  const summary = `<table><tbody>
+    <tr><td>Contract works</td><td class="num">${money2(R.contract)}</td></tr>
+    <tr><td>Approved variations</td><td class="num">${money2(R.variations)}</td></tr>
+    <tr><td>Revised contract</td><td class="num">${money2(R.revised)}</td></tr>
+    <tr><td>Claimed to date (${pc(R.revised ? R.claimed / R.revised : 0)} of revised contract)</td><td class="num">${money2(R.claimed)}</td></tr>
+    <tr><td>Less previously approved (${esc(prevLbl)})</td><td class="num">${money2(R.prev)}</td></tr>
+    <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td></tr>
+    <tr><td>Retention ${pcn(R.retPct)}</td><td class="num">${money2(-R.ret)}</td></tr>
+    <tr><td>This claim less retention (ex GST)</td><td class="num">${money2(R.net)}</td></tr></tbody></table>`;
+  const internalBox = `<table><thead><tr><th></th><th class="num">App</th><th class="num">Payapps</th></tr></thead><tbody>
+    <tr><td>Claimed to date</td><td class="num">${money2(R.claimed)}</td><td class="num">${pay == null ? '–' : money2(R.prev + pay)}</td></tr>
+    <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td><td class="num">${pay == null ? '<span class="mute">not entered</span>' : money2(pay)}</td></tr>
+    <tr><td>Work done on site to date</td><td class="num">${money2(R.doneVal)}</td><td></td></tr>
+    <tr><td>Held back (done, not claimed)</td><td class="num">${money2(R.held)}</td><td></td></tr></tbody></table>
+    <div class="row" style="margin-top:8px"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div>
+    <div class="row"><span>App and Payapps this claim</span>${dPay == null ? '<span class="pill new">Payapps total not entered</span>' : Math.abs(dPay) < 0.005 ? '<span class="pill ok">Agree</span>' : Math.abs(dPay) <= 0.05 ? `<span class="pill ok">Agree (rounding ${money2(dPay)})</span>` : `<span class="pill bad">Differ by ${money2(dPay)}</span>`}</div>
+    <div class="row"><span>Lines claimed above the work done on site</span>${nOver ? `<span class="pill bad">${nOver}</span>` : '<span class="pill ok">None</span>'}</div>`;
+  return `<div class="rep">` +
+  `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end">
+    <div class="chips" role="group" aria-label="Report version" style="margin:0"><button type="button" data-act="repmode" data-k="builder" aria-pressed="${B}">Builder copy</button><button type="button" data-act="repmode" data-k="internal" aria-pressed="${!B}">Internal copy</button></div>
+    <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)">Total this claim as entered in Payapps (ex GST)${f('meta.payapps', 'money', 'w10')}</label>
+    <button class="btn pri" data-act="print">Print or save as PDF</button>
+    <p class="note" style="margin:0;flex-basis:100%">${B ? 'Builder copy: to attach to the Payapps claim. It shows the claim, where it is on site and the basis for each line. It leaves out your checks, work done on site and anything held back.' : 'Internal copy: for your records. Adds the checks against Payapps, work done on site and the amount held back.'}</p>
+    ${pay != null && Math.abs(dPay) > 0.05 ? `<p class="note" style="margin:0;flex-basis:100%;color:var(--badI)"><b>The Payapps total (${money2(pay)}) differs from this claim (${money2(R.this)}) by ${money2(dPay)}.</b> Check the % entered in Payapps before sending.</p>` : ''}
+    ${B && (nOver || noBasis.length) ? `<p class="note" style="margin:0;flex-basis:100%;color:var(--newI)">${nOver ? `${nOver} line${nOver > 1 ? 's are' : ' is'} claimed above the site figures recorded in the app, so ${nOver > 1 ? 'their' : 'its'} site figure is left off this copy. ` : ''}${noBasis.length ? `${noBasis.length} line${noBasis.length > 1 ? 's have' : ' has'} no basis to show: add a short note against ${noBasis.length > 1 ? 'them' : 'it'} in Site View (for example "L4 cable tray complete").` : ''}</p>` : ''}</div>` +
+  head(`Progress Claim ${esc(S.meta.claimNo)} – supporting information`, `${esc(S.meta.project)} · ${S.meta.claimDate ? 'Claim date ' + dmy(S.meta.claimDate) + ' · ' : ''}${S.meta.assessor ? 'Assessor ' + esc(S.meta.assessor) : ''}<br>Oxford Electrical Group. All amounts ex GST. Percentages are cumulative % complete, as entered against each item in Payapps.`, money2(R.this), 'This claim (ex GST)') +
+  `<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="box top"><h3>Claim summary</h3>${summary}</div>
+  <div class="box top"><h3>This claim by section</h3>${order.map(k => `<div class="row"><span>${secT(k)}</span><span class="num">${money2(bySec[k].reduce((a, x) => a + x.this, 0))}</span></div>`).join('')}<div class="row"><b>Total</b><b class="num">${money2(R.this)}</b></div></div></div>
+  ${B ? '' : `<div class="box warn" style="margin-bottom:18px"><h3>Internal checks</h3>${internalBox}</div>`}
   <div class="box figbox" style="margin-bottom:18px"><h3>Where this claim is on site</h3>${figHtml()}</div>
-  <div class="box" style="margin-bottom:18px"><h3>Line by line – as entered in Payapps</h3>${R.moved.length ? `<table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">Now (Payapps %)</th><th class="num">Claimed to date</th><th class="num">Movement</th><th class="num">This claim</th>${internal ? '<th class="num">Done on site</th>' : ''}<th>Basis on site</th></tr></thead><tbody>${rows}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.claimed)}</td><td></td><td class="num">${money2(R.this)}</td>${internal ? '<td></td>' : ''}<td></td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
-  <div class="box"><h3>Sign-off</h3><div class="grid" style="margin:0"><div><div class="row"><span>Prepared by</span><span>Project manager, Oxford Electrical Group</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div><div><div class="row"><span>Site check by</span><span>Site manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div></div></div></div>`;
+  <div class="box" style="margin-bottom:18px"><h3>Claim lines this month</h3>${R.moved.length ? `<table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Previous</th><th class="num">This claim %</th><th class="num">Claimed to date</th><th class="num">Movement</th><th class="num">This claim</th>${B ? '' : '<th class="num">Done on site</th>'}<th>Basis on site</th></tr></thead><tbody>${rows}<tr class="tot"><td></td><td>Total this claim</td><td></td><td></td><td></td><td class="num">${money2(R.claimed)}</td><td></td><td class="num">${money2(R.this)}</td>${B ? '' : '<td></td>'}<td></td></tr></tbody></table>` : '<p class="mute">No lines have moved yet for this claim.</p>'}</div>
+  <div class="box"><h3>${B ? 'Submitted by' : 'Sign-off'}</h3><div class="grid" style="margin:0"><div><div class="row"><span>Oxford Electrical Group</span><span>Project manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div>${B ? '' : `<div><div class="row"><span>Site check by</span><span>Site manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div>`}</div></div></div>`;
 };
 
 // ---- spreadsheet tabs ----
@@ -836,6 +858,7 @@ document.addEventListener('click', e => {
   else if (act === 'openall') { R.bySec.filter(s => svB === 'all' || secGroup(s.p) === svB).forEach(s => openSec.add(s.si)); st.set('pc3-open', [...openSec]); render(); }
   else if (act === 'closeall') { openSec.clear(); st.set('pc3-open', []); render(); }
   else if (act === 'svB') { svB = b.dataset.k; render(); }
+  else if (act === 'repmode') { internal = b.dataset.k === 'internal'; st.set('pc3-internal', internal); render(); }
   else if (act === 'svOnly') { svOnly = b.dataset.k; render(); }
   else if (act === 'opensec') { e.preventDefault(); openSecFor([+b.dataset.si]); }
   else if (act === 'tickall') { const L = S.w.apartments[b.dataset.b] || []; const lv = b.dataset.lv; const on = L.filter(u => { const ul = unitLevel(u.unit); return ul && (ul.lv === lv || (lv === 'UG' && ul.lv === 'LG' && (R.lgToUg || []).includes(b.dataset.b))); }); const all = on.every(u => u[b.dataset.s]); on.forEach(u => u[b.dataset.s] = !all); save(); render(); }
