@@ -530,14 +530,14 @@ V.site = () => {
   const secs = R.bySec.map(s => { const L = R.lines.filter(x => x.si === s.si); return { ...s, L, held: L.reduce((a, x) => a + x.held, 0), done: L.reduce((a, x) => a + Math.max(x.doneVal, x.claimed), 0), flags: L.filter(x => x.flag).length, moved: L.filter(x => Math.abs(x.this) >= .005).length }; });
   const show = s => (svB === 'all' || secGroup(s.p) === svB) && (!svOnly || (svOnly === 'moved' ? s.moved : svOnly === 'flags' ? s.flags : true));
   const vis = secs.filter(show);
-  return head('Site View', 'Everything to fill in for this claim, section by section in Payapps order. Open a section, enter what is done on site (this updates the tabs too), then set the % to claim. Claim % is what goes into Payapps; claim less than is done to hold some back.', money2(R.this), `This claim · held back ${money2(R.held)}`) +
+  return head('Site View', 'Everything to fill in for this claim, section by section in Payapps order. Open a section, enter what is done on site (this updates the tabs too), then set the % to claim. Claim % follows Done on site % and goes into Payapps. To hold some back on a line, type a lower Claim %; clear it to follow Done again.', money2(R.this), `This claim · held back ${money2(R.held)}`) +
   `<div class="box noprint" style="margin-bottom:14px;position:sticky;top:0;z-index:4"><div class="chips" style="margin:0">${SV_GROUPS.map(([k, n]) => `<button type="button" data-act="svB" data-k="${k}" aria-pressed="${svB === k}">${n}</button>`).join('')}
   <span style="width:12px"></span>${[['','All sections'],['moved','Moved this claim'],['flags','To check']].map(([k, n]) => `<button type="button" data-act="svOnly" data-k="${k}" aria-pressed="${svOnly === k}">${n}</button>`).join('')}
   <button type="button" class="btn sm" data-act="openall">Open all</button><button type="button" class="btn sm" data-act="closeall">Close all</button></div></div>
   ${vis.map(s => { const open = openSec.has(s.si); return `<div class="box ${open ? 'top' : ''}" id="sec-${s.si}" style="margin-bottom:10px;padding:0">
   <button type="button" class="sechead" data-act="toggle" data-si="${s.si}" aria-expanded="${open}"><span class="tw">${open ? '▾' : '▸'}</span><span class="nm">${esc(s.name)}${s.flags ? ` <span class="pill bad">${s.flags} to check</span>` : ''}${s.moved ? ` <span class="pill new">${s.moved} moved</span>` : ''}</span>
   <span class="sm"><span>Done ${pc(s.sum ? s.done / s.sum : 0)}</span><span>Claimed ${pc(s.sum ? s.claimed / s.sum : 0)}</span><span>This claim <b>${money(s.this)}</b></span>${s.held >= .5 ? `<span style="color:var(--newI)">Held ${money(s.held)}</span>` : ''}</span></button>
-  ${open ? `<div style="padding:0 16px 16px">${siteInputs(s.p)}<h3 style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">Claim lines <button class="btn sm" data-act="secdone" data-si="${s.si}" title="For lines you have not set yet this claim, sets the claim % to the % done on site. Lines you have already set are left as they are.">Claim what's done (lines not yet set)</button></h3><div class="scroll"><table><thead><tr><th>Claim line</th><th class="num">Done on site %</th><th class="num">Claim % (Payapps)</th><th class="num">This claim</th></tr></thead><tbody>${s.L.map(lineRow).join('')}</tbody></table></div></div>` : ''}</div>`; }).join('') || '<p class="mute">No sections match.</p>'}`;
+  ${open ? `<div style="padding:0 16px 16px">${siteInputs(s.p)}<h3 style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">Claim lines <button class="btn sm" data-act="secdone" data-si="${s.si}" title="Sets every line in this section back to claiming the % done on site, including lines where you typed a lower claim %.">Claim everything done in this section</button></h3><div class="scroll"><table><thead><tr><th>Claim line</th><th class="num">Done on site %</th><th class="num">Claim % (Payapps)</th><th class="num">This claim</th></tr></thead><tbody>${s.L.map(lineRow).join('')}</tbody></table></div></div>` : ''}</div>`; }).join('') || '<p class="mute">No sections match.</p>'}`;
 };
 function siteInputs(p){
   const W = S.w, b = p.bld, lv = p.lv; let h = '';
@@ -598,7 +598,7 @@ function lineRow(x){
   const p = `claim.secs.${x.si}.lines.${x.li}`;
   const moved = Math.abs(x.this) >= 0.005;
   return `<tr class="${moved ? 'moved' : ''}"><td><b style="font-size:12px" class="mute">${lineRef(x)}</b> ${esc(x.line.desc)}<div class="meta">Value ${money2(x.sum)} · previously ${pcn(Math.round(x.prevPct * 100) / 100)} (${money2(x.prev)})</div>${wkChip(x)}${flagTxt(x)}<input class="f noprint" style="min-height:30px;font-size:13px;margin-top:4px" data-p="${p}.note" data-t="text" value="${esc(x.line.note || '')}" placeholder="Note (what is done, where)"></td>
-  ${doneCell(x)}<td style="width:7em">${f(p + '.pct', 'num', 'w5', 'min="0" max="100"')}<div class="meta num">${money2(x.claimed)}</div></td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`;
+  ${doneCell(x)}<td style="width:7em">${f(p + '.pct', 'num', 'w5', 'min="0" max="100"')}<div class="meta num">${money2(x.claimed)}</div>${x.line.pctSet ? '<div class="meta" style="color:var(--newI)">typed</div>' : ''}</td><td class="num">${moved ? '<b>' + money2(x.this) + '</b>' : '<span class="mute">–</span>'}</td></tr>`;
 }
 function evidence(b, lv){
   const W = S.w; let h = '';
@@ -810,12 +810,23 @@ function render(){
   $('rail').innerHTML = PAGES.map(([g, L]) => `<h4>${g}</h4>` + L.map(([k, n]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${n}${k === 'schedule' && R && R.flags.length ? `<span class="cnt" title="Lines to check">${R.flags.length}</span>` : ''}</a>`).join('')).join('');
   if (!S || !S.claim || !S.claim.secs.length) { FIG = null; $('sub').textContent = 'No claim loaded'; $('view').innerHTML = `<div class="empty"><h2>Open your claim</h2><p>Open the claim file for your project (a backup saved from this app), or import a claim breakup exported from Payapps.</p><label class="btn pri" tabindex="0">Open claim file<input type="file" class="fJson" accept=".json,application/json"></label> <label class="btn" tabindex="0">Import claim breakup<input type="file" class="fClaim" accept=".xlsx,.csv"></label></div>`; return; }
   R = calc(S);
+  if (autoClaim()) { R = calc(S); save(); }
   $('rail').querySelector('a[href="#schedule"]').innerHTML = 'Claim schedule' + (R.flags.length ? `<span class="cnt" title="Lines to check">${R.flags.length}</span>` : '');
   $('sub').textContent = `${S.meta.project || 'Project'} · Claim ${S.meta.claimNo || ''}${S.meta.claimDate ? ' · ' + dmy(S.meta.claimDate) : ''} · This claim ${money2(R.this)}`;
   const a = document.activeElement, ap = a && a.dataset && a.dataset.p, selS = a && a.selectionStart;
   $('view').innerHTML = (V[tab] || V.overview)();
   if (ap) { const n = document.querySelector(`#view [data-p="${CSS.escape(ap)}"]`); if (n) { n.focus({preventScroll:true}); try { if (selS != null) n.setSelectionRange(selS, selS); } catch (e) {} } }
   const fig = $('fig'); ro.disconnect(); if (fig) { ro.observe(fig); draw(); }
+}
+// Claim % follows Done on site % unless the claim % has been typed on that line this claim
+function autoClaim(){
+  let changed = false;
+  for (const x of R.lines) {
+    if (x.line.pctSet || x.done == null) continue;
+    const target = Math.max(Math.round(x.prevPct * 100) / 100, x.done);
+    if (Math.abs(target - x.pct) >= 0.005) { x.line.pct = target; changed = true; }
+  }
+  return changed;
 }
 function go(){ const h = location.hash.slice(1); tab = ALL.some(t => t[0] === h) ? h : 'overview'; render(); window.scrollTo(0, 0); }
 addEventListener('hashchange', go);
@@ -828,9 +839,10 @@ document.addEventListener('change', e => {
   if (el.id === 'tradeSel') { trade = el.value; render(); return; }
   if (el.id === 'pmSel') { S.w.pm.current = +el.value; save(); render(); return; }
   if (el.id === 'internal') { internal = el.checked; st.set('pc3-internal', internal); render(); return; }
-  if (el.dataset.act === 'deckdone') { const l = S.claim.secs[+el.dataset.si].lines[+el.dataset.li]; l.pct = el.checked ? 100 : (l.sum ? Math.round(l.prev / l.sum * 10000) / 100 : 0); save(); render(); return; }
+  if (el.dataset.act === 'deckdone') { const l = S.claim.secs[+el.dataset.si].lines[+el.dataset.li]; l.act = el.checked ? 100 : ''; l.pctSet = false; l.pct = el.checked ? 100 : (l.sum ? Math.round(l.prev / l.sum * 10000) / 100 : 0); save(); render(); return; }
   if (!el.dataset.p || !S) return;
   let v = readField(el);
+  if (/^claim\.secs\.\d+\.lines\.\d+\.pct$/.test(el.dataset.p)) { const base = el.dataset.p.replace(/\.pct$/, ''); if (el.value.trim() === '') { setP(base + '.pctSet', false); save(); setTimeout(render, 0); return; } setP(base + '.pctSet', true); }
   if (/^claim\.(secs\.\d+\.lines|av)\.\d+\.pct$/.test(el.dataset.p)) { v = Math.round(v * 100) / 100; if (v < 0) v = 0; }
   if (/\.act$/.test(el.dataset.p)) v = el.value.trim() === '' ? '' : Math.max(0, Math.round(v * 100) / 100);
   setP(el.dataset.p, v); save(); setTimeout(render, 0);
@@ -850,8 +862,8 @@ document.addEventListener('click', e => {
   else if (act === 'aptT') { aptT = b.dataset.k; render(); }
   else if (act === 'schOnly') { schOnly = b.dataset.k; render(); }
   else if (act === 'onlyflags') { schOnly = 'flags'; schQ = ''; schB = 'all'; if (tab === 'schedule') { e.preventDefault(); render(); } }
-  else if (act === 'usework') { const x = R.lines.find(y => y.si === +b.dataset.si && y.li === +b.dataset.li); if (x) { x.line.pct = Math.max(x.doneEff, Math.round(x.prevPct * 100) / 100); save(); render(); } }
-  else if (act === 'secdone') { R.lines.filter(x => x.si === +b.dataset.si && x.done != null && x.done > x.pct + 0.005 && Math.abs(x.this) < 0.005).forEach(x => x.line.pct = x.done); save(); render(); }
+  else if (act === 'usework') { const x = R.lines.find(y => y.si === +b.dataset.si && y.li === +b.dataset.li); if (x) { x.line.pctSet = false; x.line.pct = Math.max(x.doneEff, Math.round(x.prevPct * 100) / 100); save(); render(); } }
+  else if (act === 'secdone') { R.lines.filter(x => x.si === +b.dataset.si && x.done != null && x.done > x.pct + 0.005).forEach(x => { x.line.pctSet = false; x.line.pct = x.done; }); save(); render(); }
   else if (act === 'toggle') { const si = +b.dataset.si; openSec.has(si) ? openSec.delete(si) : openSec.add(si); st.set('pc3-open', [...openSec]); render(); }
   else if (act === 'openall') { R.bySec.filter(s => svB === 'all' || secGroup(s.p) === svB).forEach(s => openSec.add(s.si)); st.set('pc3-open', [...openSec]); render(); }
   else if (act === 'closeall') { openSec.clear(); st.set('pc3-open', []); render(); }
@@ -882,7 +894,7 @@ function approve(){
   const amt = Math.round((+S.meta.approveAmt || 0) * 100) / 100; if (Math.abs(amt - R.this) >= 0.01 || !R.this) return;
   st.set('pc3-undo', {label:'PC' + S.meta.claimNo, state:JSON.parse(JSON.stringify(S))});
   S.claim.hist.push({no:'PC' + S.meta.claimNo, date:S.meta.claimDate || '', submitted:R.this, approved:amt, ret:+S.meta.retention || 0, status:'Approved', approvedAt:S.meta.approveDate || ''});
-  S.claim.secs.forEach(s => s.lines.forEach(l => { l.prev = r2((+l.sum || 0) * (+l.pct || 0) / 100); l.note = ''; }));
+  S.claim.secs.forEach(s => s.lines.forEach(l => { l.prev = r2((+l.sum || 0) * (+l.pct || 0) / 100); l.note = ''; l.pctSet = false; }));
   S.claim.av.forEach(l => { l.prev = r2((+l.sum || 0) * (+l.pct || 0) / 100); });
   S.meta.claimNo = String((+S.meta.claimNo || 0) + 1); S.meta.claimDate = ''; S.meta.approveAmt = ''; S.meta.approveDate = '';
   save(); msg('Approval recorded. Claim ' + S.meta.claimNo + ' started.'); render();
