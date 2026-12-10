@@ -199,7 +199,7 @@ function calc(S) {
     const L = W.lightLower[lv]; if (!L) continue;
     const tot = L.totals.reduce((a, b) => a + num(b), 0);
     const st = L.counts.map(c => { const k = c.reduce((a, b) => a + num(b), 0); return { count: k, of: tot, pct: pct(k, tot) }; });
-    R.w.ll[lv] = { stages: st, rough: wt * st[0].pct + (1 - wt) * num(L.power.rough), supply: st[1].pct, fit: wt * st[2].pct + (1 - wt) * num(L.power.fit) };
+    R.w.ll[lv] = { stages: st, rough: st[0].pct, supply: st[1].pct, fit: st[2].pct };
   }
   // apartments by level
   R.units = {};
@@ -224,8 +224,8 @@ function calc(S) {
     if (/^deckwork/i.test(d) && b === 'LF' && W.deck.basement[lv]) return { pct: num(W.deck.basement[lv].pct), src: 'deck', how: 'Deckwork % for ' + lv, say: num(W.deck.basement[lv].pct) >= 1 ? 'Deck complete' : 'Deckwork ' + pcTxt(W.deck.basement[lv].pct) + ' complete' };
     if (b === 'LF' && R.w.ll[lv]) {
       const x = R.w.ll[lv], L = W.lightLower[lv];
-      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[0].pct)} (${x.stages[0].count}/${x.stages[0].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.rough)}`, say: `Lighting: ${x.stages[0].count} of ${x.stages[0].of} fittings roughed in · power rough-in ${num(L.power.rough) >= 1 ? 'complete' : pcTxt(L.power.rough)}` };
-      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[2].pct)} (${x.stages[2].count}/${x.stages[2].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.fit)}`, say: `Lighting: ${x.stages[2].count} of ${x.stages[2].of} fittings fitted off · power fit-off ${num(L.power.fit) >= 1 ? 'complete' : pcTxt(L.power.fit)}` };
+      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${x.stages[0].count} of ${x.stages[0].of} fittings roughed in`, say: `${x.stages[0].count} of ${x.stages[0].of} fittings roughed in` };
+      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${x.stages[2].count} of ${x.stages[2].of} fittings fitted off`, say: `${x.stages[2].count} of ${x.stages[2].of} fittings fitted off` };
       if (/^lighting supply/i.test(d)) return { pct: x.supply, src: 'light-lower', how: `${x.stages[1].count} of ${x.stages[1].of} fittings supplied` };
     }
     if (/^lighting supply/i.test(d) && W.lightTowers[b] && W.lightTowers[b][lv] && num(W.lightTowers[b][lv].units)) { const x = W.lightTowers[b][lv]; return { pct: pct(num(x.supplied), num(x.units)), src: 'light-towers', how: `${x.supplied} of ${x.units} units supplied` }; }

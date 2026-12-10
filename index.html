@@ -321,7 +321,7 @@ function calc(S) {
     const L = W.lightLower[lv]; if (!L) continue;
     const tot = L.totals.reduce((a, b) => a + num(b), 0);
     const st = L.counts.map(c => { const k = c.reduce((a, b) => a + num(b), 0); return { count: k, of: tot, pct: pct(k, tot) }; });
-    R.w.ll[lv] = { stages: st, rough: wt * st[0].pct + (1 - wt) * num(L.power.rough), supply: st[1].pct, fit: wt * st[2].pct + (1 - wt) * num(L.power.fit) };
+    R.w.ll[lv] = { stages: st, rough: st[0].pct, supply: st[1].pct, fit: st[2].pct };
   }
   // apartments by level
   R.units = {};
@@ -346,8 +346,8 @@ function calc(S) {
     if (/^deckwork/i.test(d) && b === 'LF' && W.deck.basement[lv]) return { pct: num(W.deck.basement[lv].pct), src: 'deck', how: 'Deckwork % for ' + lv, say: num(W.deck.basement[lv].pct) >= 1 ? 'Deck complete' : 'Deckwork ' + pcTxt(W.deck.basement[lv].pct) + ' complete' };
     if (b === 'LF' && R.w.ll[lv]) {
       const x = R.w.ll[lv], L = W.lightLower[lv];
-      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[0].pct)} (${x.stages[0].count}/${x.stages[0].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.rough)}`, say: `Lighting: ${x.stages[0].count} of ${x.stages[0].of} fittings roughed in · power rough-in ${num(L.power.rough) >= 1 ? 'complete' : pcTxt(L.power.rough)}` };
-      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${Math.round(wt * 100)}% lighting × ${pcTxt(x.stages[2].pct)} (${x.stages[2].count}/${x.stages[2].of} fittings) + ${Math.round((1 - wt) * 100)}% power × ${pcTxt(L.power.fit)}`, say: `Lighting: ${x.stages[2].count} of ${x.stages[2].of} fittings fitted off · power fit-off ${num(L.power.fit) >= 1 ? 'complete' : pcTxt(L.power.fit)}` };
+      if (/^rough in/i.test(d)) return { pct: x.rough, src: 'light-lower', how: `${x.stages[0].count} of ${x.stages[0].of} fittings roughed in`, say: `${x.stages[0].count} of ${x.stages[0].of} fittings roughed in` };
+      if (/^fit off/i.test(d)) return { pct: x.fit, src: 'light-lower', how: `${x.stages[2].count} of ${x.stages[2].of} fittings fitted off`, say: `${x.stages[2].count} of ${x.stages[2].of} fittings fitted off` };
       if (/^lighting supply/i.test(d)) return { pct: x.supply, src: 'light-lower', how: `${x.stages[1].count} of ${x.stages[1].of} fittings supplied` };
     }
     if (/^lighting supply/i.test(d) && W.lightTowers[b] && W.lightTowers[b][lv] && num(W.lightTowers[b][lv].units)) { const x = W.lightTowers[b][lv]; return { pct: pct(num(x.supplied), num(x.units)), src: 'light-towers', how: `${x.supplied} of ${x.units} units supplied` }; }
@@ -553,7 +553,7 @@ function siteInputs(p){
       h += sub('Temps – zones complete on ' + lv) + `<div style="display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px">${ZONES.map(z => `<label>${ck(`w.temps.basement.${lv}-${z}.done`, lv + ' zone ' + z)} Zone ${z}</label>`).join('')}</div>`;
       if (W.deck.basement[lv]) h += sub('Deckwork') + `<div class="kv" style="margin:0"><label>% complete${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</label></div>`;
       const L = W.lightLower[lv];
-      if (L) { const x = R.w.ll[lv]; h += sub('Lighting – fittings') + `<div class="scroll"><table><thead><tr><th></th>${L.types.map(ty => `<th class="num">${esc(ty)}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody><tr><td>Totals on level</td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}<tr><td>Power % rough in · fit off</td><td colspan="${L.types.length + 2}" style="white-space:nowrap">${f(`w.lightLower.${lv}.power.rough`, 'pct', 'w5')} ${f(`w.lightLower.${lv}.power.fit`, 'pct', 'w5')}</td></tr></tbody></table></div>`; }
+      if (L) { const x = R.w.ll[lv]; h += sub('Lighting – fittings') + `<div class="scroll"><table><thead><tr><th></th>${L.types.map(ty => `<th class="num">${esc(ty)}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody><tr><td>Totals on level</td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>`; }
     }
   } else if (b) {
     if (lv === 'TEMP') { h += sub('Temps – levels complete') + `<div style="display:flex;flex-wrap:wrap;gap:6px 14px">${Array.from({length: TOWERS.find(t => t.id === b).levels}, (_, k) => 'L' + (k + 1)).map(l => `<label style="font-size:13px">${ck(`w.temps.towers.${b}.levels.${l}`, 'Temps ' + l)} ${l}</label>`).join('')}</div>`; }
@@ -604,7 +604,7 @@ function evidence(b, lv){
   const W = S.w; let h = '';
   if (b === 'LF' || !b) {
     if (lv === 'TEMP') h += `<h3 style="margin-top:16px">Temps – basement zones</h3>${tempsZones()}`;
-    if (W.lightLower[lv]) { const x = R.w.ll[lv]; h += `<h3 style="margin-top:16px">Lighting workings</h3><div class="row"><span>Roughed in fittings</span><span>${x.stages[0].count} / ${x.stages[0].of}</span></div><div class="row"><span>Supplied</span><span>${x.stages[1].count} / ${x.stages[1].of}</span></div><div class="row"><span>Fitted off</span><span>${x.stages[2].count} / ${x.stages[2].of}</span></div><div class="row"><span>Power rough in · fit off</span><span>${pc(W.lightLower[lv].power.rough)} · ${pc(W.lightLower[lv].power.fit)}</span></div><p class="note"><a href="#light-lower">Edit the counts on Lighting - Lower Floors</a></p>`; }
+    if (W.lightLower[lv]) { const x = R.w.ll[lv]; h += `<h3 style="margin-top:16px">Lighting workings</h3><div class="row"><span>Roughed in fittings</span><span>${x.stages[0].count} / ${x.stages[0].of}</span></div><div class="row"><span>Supplied</span><span>${x.stages[1].count} / ${x.stages[1].of}</span></div><div class="row"><span>Fitted off</span><span>${x.stages[2].count} / ${x.stages[2].of}</span></div><p class="note"><a href="#light-lower">Edit the counts on Lighting - Lower Floors</a></p>`; }
     if (W.deck.basement[lv]) h += `<h3 style="margin-top:16px">Deckwork</h3><div class="row"><span>% complete (workings)</span><span style="width:7em">${f('w.deck.basement.' + lv + '.pct', 'pct', 'w6')}</span></div>`;
   } else {
     if (lv === 'TEMP') { const T = W.temps.towers[b]; h += `<h3 style="margin-top:16px">Temps – levels complete</h3><div style="display:flex;flex-wrap:wrap;gap:6px 14px">${Array.from({length: TOWERS.find(t => t.id === b).levels}, (_, k) => 'L' + (k + 1)).map(l => `<label style="font-size:13px">${ck(`w.temps.towers.${b}.levels.${l}`, 'Temps ' + l)} ${l}</label>`).join('')}</div>`; }
@@ -769,14 +769,12 @@ V.submains = () => { FIG = null; const W = S.w;
   <div class="box"><h3>Submains lines in the claim</h3><div class="scroll"><table><thead><tr><th>Item</th><th>Area</th><th>Description</th><th class="num">Value</th><th class="num">Claimed %</th><th class="num">This claim</th></tr></thead><tbody>${sl.map(x => `<tr class="${Math.abs(x.this) >= .005 ? 'moved' : ''}"><td class="mute" style="font-size:12px">${lineRef(x)}</td><td>${esc(lvLabel(x.sec.bld, x.sec.lv))}</td><td>${esc(x.line.desc)}</td><td class="num">${money2(x.sum)}</td><td style="width:7em">${f(`claim.secs.${x.si}.lines.${x.li}.pct`, 'num', 'w6')}</td><td class="num">${money2(x.this)}</td></tr>`).join('')}</tbody></table></div></div>`;
 };
 
-V['light-lower'] = () => { FIG = null; const wt = S.meta.wt == null ? .75 : +S.meta.wt;
-  return head('Lighting - Lower Floors', 'Fittings roughed in, supplied and fitted off on each level. The rough in and fit off claim lines are part lighting, part power: set the split and each level\'s power %.', null) + feeds('light-lower') +
-  `<div class="box" style="margin-bottom:16px"><div class="kv" style="margin:0"><label>Lighting share of rough in / fit off lines${f('meta.wt', 'pct', 'w8')}</label><label>Power share<input class="f" disabled value="${Math.round((1 - wt) * 10000) / 100}"></label></div><p class="note">The spreadsheet notes say 75% lighting, 25% power.</p></div>
-  <div class="lvcols wide">${LL_LEVELS.map(([lv, name]) => { const L = S.w.lightLower[lv]; if (!L) return ''; const x = R.w.ll[lv]; const ln = R.lines.filter(y => y.sec.bld === 'LF' && y.sec.lv === lv && y.work && y.work.src === 'light-lower');
+V['light-lower'] = () => { FIG = null;
+  return head('Lighting - Lower Floors', 'Fittings roughed in, supplied and fitted off on each level. These counts give the done-on-site % for each level\'s Rough in, Lighting Supply and Fit Off claim lines.', null) + feeds('light-lower') +
+  `<div class="lvcols wide">${LL_LEVELS.map(([lv, name]) => { const L = S.w.lightLower[lv]; if (!L) return ''; const x = R.w.ll[lv]; const ln = R.lines.filter(y => y.sec.bld === 'LF' && y.sec.lv === lv && y.work && y.work.src === 'light-lower');
     return `<div class="box top"><h3>${esc(name)}</h3><div class="scroll"><table><thead><tr><th></th>${L.types.map((t, k) => `<th class="num">${f(`w.lightLower.${lv}.types.${k}`, 'text', 'w6')}</th>`).join('')}<th class="num">Total</th><th class="num">%</th></tr></thead><tbody>
     <tr><td><b>Totals</b></td>${L.totals.map((_, k) => `<td>${f(`w.lightLower.${lv}.totals.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[0].of}</td><td></td></tr>
-    ${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}
-    <tr><td>Power % (rough in · fit off)</td><td colspan="${L.types.length + 2}" style="white-space:nowrap">${f(`w.lightLower.${lv}.power.rough`, 'pct', 'w6')} ${f(`w.lightLower.${lv}.power.fit`, 'pct', 'w6')}</td></tr></tbody></table></div>
+    ${['Roughed in', 'Supplied', 'Fitted off'].map((n, i) => `<tr><td>${n}</td>${L.counts[i].map((_, k) => `<td>${f(`w.lightLower.${lv}.counts.${i}.${k}`, 'num', 'w5')}</td>`).join('')}<td class="num">${x.stages[i].count}</td><td class="num">${pc(x.stages[i].pct)}</td></tr>`).join('')}</tbody></table></div>
     <table style="margin-top:8px"><tbody>${ln.map(y => `<tr class="${y.flag === 'over' ? 'moved' : ''}"><td>${esc(y.line.id)} ${esc(y.line.desc)}</td><td class="num">Done ${pcn(y.work.pctR)}</td><td class="num">Claimed ${pcn(y.pct)}${y.flag === 'over' ? ' <span class="pill bad">above done</span>' : y.held >= .5 ? ' <span class="pill new">held ' + money(y.held) + '</span>' : ' ✓'}</td></tr>`).join('')}</tbody></table>
     <label class="note" style="display:block">Notes<textarea class="f inp" data-p="w.lightLower.${lv}.notes" data-t="text">${esc(L.notes)}</textarea></label></div>`; }).join('')}</div>`; };
 
