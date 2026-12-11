@@ -80,7 +80,7 @@ main{padding:22px max(2.5vw,14px) 60px;max-width:1500px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
 td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
-tr.grp td{font-weight:600;background:var(--zone);color:var(--cob)}tr.tot td{font-weight:600;border-top:3px solid var(--ink)}tr.moved td{background:var(--new)}
+tr.grp td{font-weight:600;background:var(--zone);color:var(--cob)}tr.bad td{background:var(--bad)}tr.sub td{font-size:12px;border-bottom:2px solid var(--line)}.printonly{display:none}tr.tot td{font-weight:600;border-top:3px solid var(--ink)}tr.moved td{background:var(--new)}
 .scroll{overflow-x:auto}
 input.f,select.f,textarea.f{min-height:36px;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:var(--bg);font-size:15px;width:100%}
 input.f.inp,textarea.f.inp{background:var(--new)}input.f:hover,textarea.f:hover{border-color:var(--cob)}
@@ -116,6 +116,7 @@ input.f.w5{width:5.5em}input.f.w6{width:6.5em}input.f.w8{width:8.5em}input.f.w10
   .strip .tools,.rail,.noprint{display:none!important}.shell{display:block}main{padding:0;max-width:none}
   .box{break-inside:avoid;border-color:#ccc}body{font-size:12px}.fig{height:520px}
   input.f{border:0;background:none!important;padding:0}
+  .printonly{display:inline}.paycol input{display:none}tr.bad td{background:#fde2e1!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pill{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
 
@@ -302,6 +303,125 @@ function workingsFromWorkbook(wb) {
   return w;
 }
 
+// ---------- the claim as entered in Payapps (Excel / CSV export) ----------
+// Reads item, description, contract sum and whichever of % complete, previously
+// approved, claimed to date and this claim the export has (as % or $).
+function payappsFromRows(rows) {
+  const norm = t => String(t == null ? '' : t).toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const isPct = h => /%|percent|\bpct\b/.test(h);
+  const isPrev = h => /\bprev|previous|last claim|prior/.test(h);
+  const isThis = h => /this (claim|period|month)|current (claim|period)|claimed this|^this$|^period$/.test(h);
+  const isToDate = h => /to date|cumulative|total claimed|claimed|complete|completed|progress/.test(h);
+  function field(h) {
+    if (!h) return null;
+    if (/retention|gst|incl|variance|balance|remaining|to complete|to finish|budget remaining/.test(h)) return null;
+    if (/approv|certif|assess/.test(h) && !isPrev(h)) return null;
+    if (isPct(h)) return isPrev(h) ? 'prevPct' : isThis(h) ? 'thisPct' : 'pct';
+    if (/^(item|item\s*no\.?|item\s*#|item\s*number|no\.?|#|line|line\s*no\.?|code|ref|reference)$/.test(h)) return 'item';
+    if (/desc|scope|^works?$|^details?$|^trade$|^item description/.test(h)) return 'desc';
+    if (isPrev(h)) return 'prev';
+    if (isThis(h)) return 'this';
+    if (/contract\s*(sum|value|amount|price)|scheduled value|^value$|^amount$|^price$|^sum$|^total(\s*value)?$|^contract$|^budget$|^original/.test(h)) return 'sum';
+    if (isToDate(h)) return 'todate';
+    return null;
+  }
+  let hi = -1, map = null;
+  for (let r = 0; r < Math.min(rows.length, 25) && hi < 0; r++) {
+    const above = rows[r - 1] || [];
+    const M = {}, used = new Set();
+    let last = '';
+    (rows[r] || []).forEach((c, ci) => {
+      let h = norm(c);
+      const up = norm(above[ci]); if (up) last = up;
+      // two-row headings: "Previous" over "%" and "$"
+      if (h && (/^(%|\$|amount|value|percent|pct)$/.test(h)) && last) h = last + ' ' + h;
+      const f = field(h);
+      if (f && !used.has(f)) { M[ci] = { f, h: String(c).trim() + (h !== norm(c) ? ' (' + last + ')' : '') }; used.add(f); }
+    });
+    if (used.has('desc') && used.has('sum') && (used.has('pct') || used.has('todate') || used.has('this') || used.has('thisPct'))) { hi = r; map = M; }
+  }
+  if (!map) throw new Error('Could not find the Description, Contract sum and claimed columns in the Payapps file.');
+  const money = v => { const t = String(v == null ? '' : v).replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1'); return t === '' || isNaN(+t) ? null : +t; };
+  const body = rows.slice(hi + 1);
+  const pcols = Object.entries(map).filter(([, m]) => /pct|Pct/.test(m.f)).map(([c]) => +c);
+  const frac = {};
+  for (const c of pcols) frac[c] = body.every(r => { const v = r[c]; return v == null || v === '' || /%/.test(String(v)) || (+v >= 0 && +v <= 1); }) && body.some(r => r[c] != null && r[c] !== '' && !/%/.test(String(r[c])));
+  const pctOf = (v, c) => { if (v == null || v === '') return null; const t = String(v).replace(/[%\s]/g, ''); if (t === '' || isNaN(+t)) return null; let p = +t; if (frac[c] && !/%/.test(String(v))) p *= 100; return Math.round(p * 10000) / 10000; };
+  const lines = []; let sec = '';
+  for (const r of body) {
+    const o = {}; for (const [c, m] of Object.entries(map)) o[m.f] = /pct|Pct/.test(m.f) ? pctOf(r[+c], +c) : r[+c];
+    const desc = String(o.desc == null ? '' : o.desc).trim(), sum = money(o.sum), item = String(o.item == null ? '' : o.item).trim();
+    if (/^\s*(sub\s*)?total\b|grand total|contract (works )?total|^totals?$/i.test(desc + ' ' + item) || /^(sub\s*)?total/i.test(item)) continue;
+    if (sum == null) { if (desc || item) sec = [item, desc].filter(Boolean).join(' '); continue; }
+    const L = { id: item, desc, sec, sum: r2(sum) };
+    if (o.pct != null) L.pct = o.pct;
+    if (money(o.prev) != null) L.prev = r2(money(o.prev));
+    else if (o.prevPct != null) L.prev = r2(sum * o.prevPct / 100);
+    if (money(o.todate) != null) L.todate = r2(money(o.todate));
+    if (money(o.this) != null) L.this = r2(money(o.this));
+    else if (o.thisPct != null) L.this = r2(sum * o.thisPct / 100);
+    if (L.pct == null && o.prevPct != null && o.thisPct != null) L.pct = Math.round((o.prevPct + o.thisPct) * 10000) / 10000;
+    if (L.pct == null && L.todate == null && L.this == null) continue;
+    lines.push(L);
+  }
+  if (!lines.length) throw new Error('No claim lines with amounts were found in the Payapps file.');
+  return { lines, cols: Object.values(map).map(m => ({ field: m.f, heading: m.h })) };
+}
+
+// Puts the Payapps figures against the app's claim lines (and approved variations).
+// Matches on item number, then on description and contract sum, then on description within the section.
+function matchPayapps(S, P) {
+  const nid = s => String(s == null ? '' : s).trim().toUpperCase().replace(/^(ITEM|NO\.?)\s*/, '').split(/[.\-\s/]+/).filter(Boolean).map(p => /^\d+$/.test(p) ? String(+p) : p).join('.');
+  const nd = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const app = [];
+  S.claim.secs.forEach(s => s.lines.forEach(l => app.push({ l, sec: s.name })));
+  S.claim.av.forEach(l => app.push({ l, sec: 'Approved variations' }));
+  app.forEach(a => { delete a.l.pay; });
+  const pay = P.lines.map((p, i) => ({ p, i, used: false }));
+  const take = (a, b, how) => { b.used = true; a.done = true; const p = b.p; a.l.pay = { src: 'import', how, ref: p.id, pdesc: p.desc, sum: p.sum, ...(p.pct != null ? { pct: p.pct } : {}), ...(p.prev != null ? { prev: p.prev } : {}), ...(p.todate != null ? { todate: p.todate } : {}), ...(p.this != null ? { this: p.this } : {}) }; };
+  const count = (arr, k) => arr.reduce((m, x) => { const v = k(x); if (v) m[v] = (m[v] || 0) + 1; return m; }, {});
+  const passes = [
+    ['item', a => nid(a.l.id), b => nid(b.p.id)],
+    ['description and contract sum', a => nd(a.l.desc) + '|' + r2(a.l.sum), b => nd(b.p.desc) + '|' + r2(b.p.sum)],
+    ['description in section', a => nd(a.sec) + '|' + nd(a.l.desc), b => nd(b.p.sec) + '|' + nd(b.p.desc)]
+  ];
+  const how = {};
+  for (const [name, ka, kb] of passes) {
+    const A = app.filter(a => !a.done), B = pay.filter(b => !b.used);
+    const ca = count(A, ka), cb = count(B, kb);
+    const byKey = {}; B.forEach(b => { const k = kb(b); if (k && cb[k] === 1) byKey[k] = b; });
+    for (const a of A) { const k = ka(a); if (!k || k === '|' || ca[k] !== 1 || !byKey[k]) continue; take(a, byKey[k], name); how[name] = (how[name] || 0) + 1; }
+  }
+  // an item number match whose description is quite different is noted, not trusted silently
+  app.forEach(a => { if (a.l.pay && a.l.pay.how === 'item' && nd(a.l.pay.pdesc) && nd(a.l.desc) && nd(a.l.pay.pdesc) !== nd(a.l.desc)) a.l.pay.descDiff = true; });
+  return { matched: app.filter(a => a.done).length, appLines: app.length, how, extra: pay.filter(b => !b.used).map(b => b.p) };
+}
+
+// Payapps figures for one line, with anything the export left out filled in from the app line
+function payOf(l, sum, prev) {
+  const p = l && l.pay; if (!p) return null;
+  const has = v => v != null && v !== '' && isFinite(+v);
+  if (!has(p.pct) && !has(p.todate) && !has(p.this)) return null;
+  const s = has(p.sum) ? r2(p.sum) : sum, pv = has(p.prev) ? r2(p.prev) : prev;
+  const todate = has(p.todate) ? r2(p.todate) : has(p.pct) ? r2(s * +p.pct / 100) : r2(pv + +p.this);
+  const pct = has(p.pct) ? Math.round(+p.pct * 10000) / 10000 : (s ? Math.round(todate / s * 1000000) / 10000 : 0);
+  const th = has(p.this) ? r2(p.this) : r2(todate - pv);
+  return { sum: s, prev: pv, pct, todate, this: th, src: p.src || 'typed', how: p.how || '', ref: p.ref || '', descDiff: !!p.descDiff, pdesc: p.pdesc || '' };
+}
+// How the app line and the Payapps line compare
+function payCompare(app, P) {
+  if (!P) return { st: Math.abs(app.this) >= 0.005 ? 'missing' : 'none', why: [] };
+  const d = { sum: r2(P.sum - app.sum), prev: r2(P.prev - app.prev), pct: Math.round((P.pct - app.pct) * 100) / 100, todate: r2(P.todate - app.claimed), this: r2(P.this - app.this) };
+  const why = [];
+  if (Math.abs(d.sum) >= 0.01) why.push('Contract sum');
+  if (Math.abs(d.prev) >= 0.01) why.push('Previously approved');
+  if (Math.abs(d.pct) >= 0.005) why.push('% complete');
+  let st = 'agree';
+  if (why.length || Math.abs(d.this) > 0.05) { st = 'differ'; if (!why.length) why.push(Math.abs(P.pct - app.pct) >= 0.0001 ? '% complete (past 2 decimal places)' : 'This claim amount'); }
+  else if (Math.abs(d.this) >= 0.005 || Math.abs(d.todate) >= 0.005) st = 'cents';
+  return { st, why, d };
+}
+
 // ---------- calculations ----------
 function calc(S) {
   const R = { lines: [], bySec: [], levels: {}, flags: [] };
@@ -374,6 +494,7 @@ function calc(S) {
       if (num(l.pct) > 100) flag = 'over100'; else if (th < -0.005) flag = 'neg'; else if (done != null && num(l.pct) > done + 0.005) flag = 'over';
       const doneEff = done == null ? num(l.pct) : done, doneVal = r2(num(l.sum) * doneEff / 100);
       const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag, done, doneEff, doneVal, held: Math.max(0, r2(doneVal - claimed)) };
+      x.pay = payOf(l, x.sum, prev); x.cmp = payCompare(x, x.pay);
       R.lines.push(x); if (flag) R.flags.push(x);
       T.sum += x.sum; T.claimed += claimed; T.prev += prev; T.this += th;
       const key = (p.bld || '') + '|' + p.lv; const L = R.levels[key] || (R.levels[key] = { bld: p.bld, lv: p.lv, sum: 0, claimed: 0, prev: 0, this: 0, trades: {} });
@@ -383,11 +504,25 @@ function calc(S) {
     R.bySec.push({ si, name: sec.name, p, ...T });
     cs += T.sum; cd += T.claimed; pv += T.prev;
   });
-  const av = S.claim.av.map(l => { const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev); return { line: l, claimed, prev, this: r2(claimed - prev) }; });
+  const av = S.claim.av.map((l, i) => { const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev); const x = { i, line: l, sum: num(l.sum), pct: num(l.pct), claimed, prev, this: r2(claimed - prev) }; x.pay = payOf(l, x.sum, prev); x.cmp = payCompare(x, x.pay); return x; });
   const avSum = S.claim.av.reduce((a, l) => a + num(l.sum), 0), avClaimed = av.reduce((a, x) => a + x.claimed, 0), avPrev = av.reduce((a, x) => a + x.prev, 0);
   R.av = av;
   R.contract = r2(cs); R.variations = r2(avSum); R.revised = r2(cs + avSum);
   R.claimed = r2(cd + avClaimed); R.prev = r2(pv + avPrev); R.this = r2(R.claimed - R.prev);
+  // the claim in Payapps against the claim in the app
+  const all = [...R.lines, ...av], extra = (S.pay && S.pay.extra) || [];
+  const P = { n: all.filter(x => x.pay).length, of: all.length, agree: 0, cents: 0, differ: 0, missing: 0, none: 0, extra: extra.length, extraMoved: 0 };
+  all.forEach(x => { P[x.cmp.st]++; });
+  const exThis = extra.reduce((a, e) => { const v = payOf({ pay: e }, num(e.sum), num(e.prev)); if (v && Math.abs(v.this) >= 0.005) P.extraMoved++; return a + (v ? v.this : 0); }, 0);
+  const exTo = extra.reduce((a, e) => { const v = payOf({ pay: e }, num(e.sum), num(e.prev)); return a + (v ? v.todate : 0); }, 0);
+  const pget = (x, k, appK) => x.pay ? x.pay[k] : x[appK];
+  P.sum = r2(all.reduce((a, x) => a + pget(x, 'sum', 'sum'), 0) + extra.reduce((a, e) => a + num(e.sum), 0));
+  P.prev = r2(all.reduce((a, x) => a + pget(x, 'prev', 'prev'), 0) + extra.reduce((a, e) => a + num(e.prev), 0));
+  P.claimed = r2(all.reduce((a, x) => a + pget(x, 'todate', 'claimed'), 0) + exTo);
+  P.this = r2(all.reduce((a, x) => a + (x.pay ? x.pay.this : 0), 0) + exThis);
+  P.appThis = R.this; P.diff = r2(P.this - R.this);
+  P.ok = P.n > 0 && !P.differ && !P.missing && !P.extraMoved && Math.abs(P.diff) <= 0.05;
+  R.pay = P;
   R.retPct = num(S.meta.retention);
   R.ret = r2(R.this * R.retPct / 100); R.net = r2(R.this - R.ret);
   R.histApproved = r2(S.claim.hist.reduce((a, h) => a + num(h.approved), 0));
@@ -398,7 +533,7 @@ function calc(S) {
 }
 function pcTxt(f) { return (Math.round((+f || 0) * 10000) / 100) + '%'; }
 
-if (typeof module !== 'undefined') module.exports = { TOWERS, BASE, ZONES, LL_LEVELS, STAGES, TRADES, tradeOf, parseSec, unitLevel, lvName, blankState, blankWorkings, claimFromBreakup, claimFromRows, workingsFromWorkbook, calc, r2, num };
+if (typeof module !== 'undefined') module.exports = { TOWERS, BASE, ZONES, LL_LEVELS, STAGES, TRADES, tradeOf, parseSec, unitLevel, lvName, blankState, blankWorkings, claimFromBreakup, claimFromRows, payappsFromRows, matchPayapps, payOf, payCompare, workingsFromWorkbook, calc, r2, num };
 
 </script>
 <script>
@@ -417,7 +552,7 @@ let S = st.get(KEY) || (SAMPLE ? JSON.parse(JSON.stringify(SAMPLE)) : null), R =
 let openSec = new Set(st.get('pc3-open') || []), svB = 'all', svOnly = '', internal = !!st.get('pc3-internal');
 let tab = 'overview', sel = st.get('pc3-sel') || 'C|L4', trade = 'all', mode = window.__mode = 'claimed', aptT = 'A', aptQ = '', schQ = '', schB = 'all', schOnly = '';
 
-const PAGES = [['Claim',[['overview','Overview'],['site','Site View'],['schedule','Claim schedule'],['history','Claim history'],['report','Claim report']]],
+const PAGES = [['Claim',[['overview','Overview'],['site','Site View'],['schedule','Claim schedule'],['history','Claim history'],['report','Claim report'],['paycheck','App vs Payapps']]],
   ['Spreadsheet tabs',[['design','Design - PM'],['site-est','Site Establishment'],['temps','Temps'],['deck','Deckwork'],['apartments','Apartments'],['submains','Submains - Units'],['light-lower','Lighting - Lower Floors'],['light-towers','Lighting - Towers'],['switchboards','Switchboards'],['infra','Submains - Infrastructure'],['trays','Containment - Trays']]],
   ['Files',[['files','Claim details & files']]]];
 const ALL = PAGES.flatMap(g => g[1]);
@@ -512,6 +647,7 @@ V.overview = () => {
   <div class="row"><span>Previously approved lines add up to PC1–${esc(lastPc())} approved</span>${Math.abs(chk) < 0.01 ? '<span class="pill ok">Matches</span>' : `<span class="pill bad">Out by ${money2(chk)}</span>`}</div>
   <div class="row"><span>Nothing claimed above the work done on site</span>${R.flags.filter(x => x.flag === 'over').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag === 'over').length} to check</a>` : '<span class="pill ok">OK</span>'}</div>
   <div class="row"><span>No line goes backwards or over 100%</span>${R.flags.filter(x => x.flag !== 'over').length ? `<a class="pill bad" href="#schedule" data-act="onlyflags">${R.flags.filter(x => x.flag !== 'over').length} to check</a>` : '<span class="pill ok">OK</span>'}</div>
+  <div class="row"><span>Payapps agrees with the app line by line</span>${!R.pay.n ? '<a class="pill new" href="#paycheck">Not checked yet</a>' : R.pay.ok ? '<a class="pill ok" href="#paycheck">Agrees</a>' : `<a class="pill bad" href="#paycheck">${R.pay.differ + R.pay.missing + R.pay.extraMoved} to check</a>`}</div>
   <div class="row"><span>Held back – done on site but not claimed</span><b class="num">${money2(R.held)}</b></div>
   <div class="row"><span>Unit counts match the claim lines</span>${R.lines.some(x => x.work && x.work.warn) ? `<a class="pill new" href="#apartments">${R.lines.filter(x => x.work && x.work.warn && /rough/i.test(x.line.desc)).length} levels differ</a>` : '<span class="pill ok">Match</span>'}</div></div>
   <div class="box top"><h3>Claims so far</h3>${histBars()}</div></div></div>`;
@@ -666,7 +802,7 @@ V.report = () => {
   const order = Object.keys(bySec).map(Number).sort((a, b) => a - b);
   const secT = si => esc(S.claim.secs[si].name);
   const lastNo = lastPc().replace(/^PC/, ''), prevLbl = S.claim.hist.length ? `PC1–PC${lastNo}` : 'previous claims';
-  const pay = S.meta.payapps === '' || S.meta.payapps == null ? null : +S.meta.payapps;
+  const pay = S.meta.payapps === '' || S.meta.payapps == null ? (R.pay.n ? R.pay.this : null) : +S.meta.payapps;
   const dPay = pay == null ? null : Math.round((pay - R.this) * 100) / 100;
   const over = x => x.flag === 'over';
   // what was done on site, in words, for each line
@@ -700,6 +836,7 @@ V.report = () => {
     <tr><td>Held back (done, not claimed)</td><td class="num">${money2(R.held)}</td><td></td></tr></tbody></table>
     <div class="row" style="margin-top:8px"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div>
     <div class="row"><span>App and Payapps this claim</span>${dPay == null ? '<span class="pill new">Payapps total not entered</span>' : Math.abs(dPay) < 0.005 ? '<span class="pill ok">Agree</span>' : Math.abs(dPay) <= 0.05 ? `<span class="pill ok">Agree (rounding ${money2(dPay)})</span>` : `<span class="pill bad">Differ by ${money2(dPay)}</span>`}</div>
+    <div class="row"><span>App and Payapps line by line</span>${!R.pay.n ? '<a class="pill new" href="#paycheck">Not checked</a>' : R.pay.ok ? '<a class="pill ok" href="#paycheck">Agree</a>' : `<a class="pill bad" href="#paycheck">${R.pay.differ + R.pay.missing + R.pay.extraMoved} to check</a>`}</div>
     <div class="row"><span>Lines claimed above the work done on site</span>${nOver ? `<span class="pill bad">${nOver}</span>` : '<span class="pill ok">None</span>'}</div>`;
   return `<div class="rep">` +
   `<div class="noprint box" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end">
@@ -805,6 +942,75 @@ V.files = () => { FIG = null;
   <div class="box top"><h3>Replace the claim breakup</h3><p class="mute" style="margin-top:0;font-size:14px">From an Excel or CSV export of the Payapps breakup: columns for item, description, contract sum, % complete and previously approved. Rows with a name but no amount start a new section. This replaces every claim line.</p><label class="btn" tabindex="0">Import claim breakup<input type="file" class="fClaim" accept=".xlsx,.csv"></label></div></div>`;
 };
 
+// ---------------- App vs Payapps ----------------
+let payOnly = 'claim';
+const PAYST = { agree: ['ok', 'Agrees'], cents: ['ok', 'Agrees (cents)'], differ: ['bad', 'Differs'], missing: ['bad', 'Not in Payapps'], none: ['', '–'] };
+function payItems(){
+  const items = R.lines.map(x => ({ x, key: `claim.secs.${x.si}.lines.${x.li}`, grp: x.secName, id: x.line.id, desc: x.line.desc }));
+  R.av.forEach(x => items.push({ x, key: `claim.av.${x.i}`, grp: 'Approved variations', id: x.line.id, desc: x.line.desc }));
+  return items;
+}
+V.paycheck = () => {
+  FIG = null;
+  const P = R.pay, items = payItems(), extra = (S.pay && S.pay.extra) || [];
+  const moved = it => Math.abs(it.x.this) >= 0.005 || (it.x.pay && Math.abs(it.x.pay.this) >= 0.005);
+  const showIt = it => payOnly === 'all' || (payOnly === 'diff' ? ['differ', 'missing'].includes(it.x.cmp.st) : moved(it) || ['differ', 'missing'].includes(it.x.cmp.st));
+  const vis = items.filter(showIt);
+  const nBad = P.differ + P.missing + P.extraMoved;
+  const mt = r2(items.reduce((a, it) => a + (it.x.pay ? it.x.pay.this : 0), 0));
+  const lastNo = lastPc().replace(/^PC/, ''), prevLbl = S.claim.hist.length ? `PC1–PC${lastNo}` : 'previous claims';
+  const st = x => { const [c, t] = PAYST[x.cmp.st]; return c ? `<span class="pill ${c}">${t}</span>` : `<span class="mute">${t}</span>`; };
+  const dCell = v => Math.abs(v) < 0.005 ? '<span class="mute">–</span>' : `<b style="color:var(--badI)">${v > 0 ? '+' : ''}${money2(v)}</b>`;
+  const payIn = it => { const x = it.x, v = x.pay ? Math.round(x.pay.pct * 10000) / 10000 : ''; return `<input class="f inp w6" type="number" step="any" inputmode="decimal" min="0" max="100" data-pay="${it.key}" value="${esc(v)}" aria-label="Payapps % for ${esc(it.id)}" placeholder="–">`; };
+  let h = '', cur = null, gs = null;
+  const subtot = () => gs ? `<tr class="sub"><td></td><td class="mute">Section total</td><td></td><td></td><td></td><td class="num">${money2(gs.a)}</td><td class="num">${money2(gs.p)}</td><td class="num">${dCell(gs.p - gs.a)}</td><td></td></tr>` : '';
+  for (const it of vis) {
+    if (it.grp !== cur) { h += subtot(); cur = it.grp; gs = { a: 0, p: 0 }; h += `<tr class="grp"><td colspan="9">${esc(it.grp)}</td></tr>`; }
+    const x = it.x, Pp = x.pay;
+    gs.a += x.this; gs.p += Pp ? Pp.this : 0;
+    const why = x.cmp.st === 'differ' ? `<div class="wk diff">${esc(x.cmp.why.join(', '))} differ${x.cmp.why.length > 1 ? '' : 's'}${x.cmp.why.includes('Contract sum') ? ` (Payapps ${money2(Pp.sum)})` : ''}${x.cmp.why.includes('Previously approved') ? ` (Payapps ${money2(Pp.prev)})` : ''}</div>` : '';
+    const note = Pp && Pp.descDiff ? `<div class="wk" style="color:var(--newI)">Payapps item ${esc(Pp.ref)} reads “${esc(Pp.pdesc)}”</div>` : Pp && Pp.how && Pp.how !== 'item' ? `<div class="meta">Matched to Payapps ${Pp.ref ? 'item ' + esc(Pp.ref) + ' ' : ''}by ${esc(Pp.how)}</div>` : '';
+    h += `<tr class="${['differ', 'missing'].includes(x.cmp.st) ? 'bad' : ''}"><td class="mute" style="font-size:12px;white-space:nowrap">${esc(it.id)}</td><td>${esc(it.desc)}${why}${note}</td><td class="num">${money2(x.sum)}</td><td class="num">${pcn(Math.round(x.pct * 100) / 100)}</td><td class="num paycol">${payIn(it)}<span class="printonly">${Pp ? pcn(Math.round(Pp.pct * 100) / 100) : '–'}</span></td><td class="num">${money2(x.this)}</td><td class="num">${Pp ? money2(Pp.this) : '<span class="mute">–</span>'}</td><td class="num">${dCell((Pp ? Pp.this : 0) - x.this)}</td><td>${st(x)}</td></tr>`;
+  }
+  h += subtot();
+  const exRows = extra.map(e => { const v = payOf({ pay: e }, +e.sum || 0, +e.prev || 0) || { pct: 0, this: 0 }; return `<tr class="${Math.abs(v.this) >= .005 ? 'bad' : ''}"><td class="mute" style="font-size:12px">${esc(e.id)}</td><td>${esc(e.desc)}${e.sec ? `<div class="meta">${esc(e.sec)}</div>` : ''}</td><td class="num">${money2(e.sum)}</td><td class="num">${pcn(Math.round(v.pct * 100) / 100)}</td><td class="num">${money2(v.this)}</td></tr>`; }).join('');
+  const tRow = (lbl, a, p) => `<tr><td>${lbl}</td><td class="num">${money2(a)}</td><td class="num">${P.n ? money2(p) : '–'}</td><td class="num">${P.n ? dCell(p - a) : ''}</td></tr>`;
+  const info = S.pay && S.pay.file ? `<p class="note" style="margin:6px 0 0">From <b>${esc(S.pay.file)}</b>, imported ${esc(new Date(S.pay.at).toLocaleString('en-AU', {day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit'}))}. Columns read: ${S.pay.cols.map(c => `${esc(c.heading)} → ${esc(PAYCOL[c.field] || c.field)}`).join(' · ')}. Matched ${S.pay.matched} of ${S.pay.appLines} app lines${Object.keys(S.pay.how || {}).length ? ' (' + Object.entries(S.pay.how).map(([k, n]) => `${n} by ${esc(k)}`).join(', ') + ')' : ''}.</p>` : '';
+  const verdict = !P.n ? '<span class="pill new">No Payapps figures yet</span>' : P.ok ? '<span class="pill ok">App and Payapps agree</span>' : `<span class="pill bad">${nBad} to check</span>`;
+  return `<div class="rep">` +
+  `<div class="noprint box" style="margin-bottom:16px"><div style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center">
+    <label class="btn pri" tabindex="0">Import Payapps claim<input type="file" class="fPay" accept=".xlsx,.csv"></label>
+    <div class="chips" role="group" aria-label="Lines to show" style="margin:0">${[['claim', 'This claim'], ['diff', `Differences${P.n ? ` (${P.differ + P.missing})` : ''}`], ['all', 'All lines']].map(([k, n]) => `<button type="button" data-act="payOnly" data-k="${k}" aria-pressed="${payOnly === k}">${n}</button>`).join('')}</div>
+    <button class="btn" data-act="printpay">Print or save as PDF</button>
+    ${P.n ? `<button class="btn sm" data-act="payclear">Clear Payapps figures</button>` : ''}</div>
+    <p class="note" style="margin:8px 0 0">Import the claim exported from Payapps (Excel or CSV), or type the % entered in Payapps against each line. Lines are matched on item number, then on description and contract sum. The printout leaves out work done on site and anything held back, so it can go with the Payapps submission.</p>${info}</div>` +
+  head(`Progress Claim ${esc(S.meta.claimNo)} – app and Payapps compared`, `${esc(S.meta.project)}${S.meta.claimDate ? ' · Claim date ' + dmy(S.meta.claimDate) : ''}<br>Oxford Electrical Group. All amounts ex GST. Percentages are cumulative % complete. Each line in Payapps is checked against the claim worked out in the progress claim app.`, P.n ? (Math.abs(P.diff) < 0.005 ? money2(P.this) : (P.diff > 0 ? '+' : '') + money2(P.diff)) : money2(R.this), P.n ? (Math.abs(P.diff) < 0.005 ? 'This claim · same in both' : 'Payapps less app') : 'This claim in the app') +
+  `<div class="figs"><div><span>This claim – app</span><b>${money2(R.this)}</b></div><div><span>This claim – Payapps</span><b>${P.n ? money2(P.this) : '–'}</b></div><div class="${P.n && !P.ok ? 'gold' : ''}"><span>Difference</span><b>${P.n ? money2(P.diff) : '–'}</b></div><div><span>Lines checked</span><b>${P.n} of ${P.of}</b></div><div><span>Result</span><b style="font-size:15px">${verdict}</b></div></div>` +
+  `<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="box top"><h3>Totals</h3><table><thead><tr><th></th><th class="num">App</th><th class="num">Payapps</th><th class="num">Difference</th></tr></thead><tbody>
+    ${tRow('Contract works and approved variations', R.revised, P.sum)}${tRow('Claimed to date', R.claimed, P.claimed)}${tRow('Less previously approved (' + esc(prevLbl) + ')', R.prev, P.prev)}
+    <tr class="tot"><td>This claim (ex GST)</td><td class="num">${money2(R.this)}</td><td class="num">${P.n ? money2(P.this) : '–'}</td><td class="num">${P.n ? dCell(P.diff) : ''}</td></tr></tbody></table>${P.n && P.n < P.of ? `<p class="note">Lines with no Payapps figure count at the app's contract sum and previously approved, and at nil for this claim.</p>` : ''}</div>
+  <div class="box ${P.n && !P.ok ? 'warn' : 'top'}"><h3>Checks</h3>
+    <div class="row"><span>Lines that agree</span><span>${P.agree + P.cents} of ${P.n}${P.cents ? ` <small class="mute">(${P.cents} by cents)</small>` : ''}</span></div>
+    <div class="row"><span>Lines that differ</span>${P.differ ? `<span class="pill bad">${P.differ}</span>` : '<span class="pill ok">None</span>'}</div>
+    <div class="row"><span>Lines claimed in the app with no Payapps figure</span>${P.missing ? `<span class="pill bad">${P.missing}</span>` : '<span class="pill ok">None</span>'}</div>
+    <div class="row"><span>Payapps lines not in the app</span>${P.extra ? `<span class="pill ${P.extraMoved ? 'bad' : 'new'}">${P.extra}${P.extraMoved ? `, ${P.extraMoved} claimed` : ''}</span>` : '<span class="pill ok">None</span>'}</div>
+    <div class="row"><span>Previously approved lines agree with ${esc(prevLbl)} approved</span>${Math.abs(R.prev - R.histApproved) < 0.01 ? '<span class="pill ok">Agree</span>' : `<span class="pill bad">Out by ${money2(R.prev - R.histApproved)}</span>`}</div></div></div>` +
+  `<div class="box" style="margin-bottom:18px"><h3>Line by line${payOnly === 'claim' ? ' – lines claimed this month or that differ' : payOnly === 'diff' ? ' – lines that differ' : ''}</h3><div class="scroll"><table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">App %</th><th class="num">Payapps %</th><th class="num">This claim – app</th><th class="num">This claim – Payapps</th><th class="num">Difference</th><th>Result</th></tr></thead><tbody>${h || `<tr><td colspan="9" class="mute">${payOnly === 'diff' ? 'No lines differ.' : 'No lines to show.'}</td></tr>`}
+    <tr class="tot"><td></td><td>Total this claim${extra.length ? ' – lines in the app' : ''}${vis.length < items.length ? ` <span class="mute">(all ${items.length} lines, not only those shown)</span>` : ''}</td><td></td><td></td><td></td><td class="num">${money2(R.this)}</td><td class="num">${P.n ? money2(mt) : '–'}</td><td class="num">${P.n ? dCell(mt - R.this) : ''}</td><td></td></tr></tbody></table></div></div>` +
+  (extra.length ? `<div class="box ${P.extraMoved ? 'warn' : ''}" style="margin-bottom:18px"><h3>In Payapps but not in the app (${extra.length})</h3><p class="note" style="margin-top:0">These Payapps lines did not match any line in the app's claim breakup. Their this-claim amounts are in the Payapps total above.</p><div class="scroll"><table class="lt"><thead><tr><th>Item</th><th>Description</th><th class="num">Contract sum</th><th class="num">Payapps %</th><th class="num">This claim – Payapps</th></tr></thead><tbody>${exRows}</tbody></table></div></div>` : '') +
+  `<div class="box"><h3>Checked by</h3><div class="grid" style="margin:0"><div><div class="row"><span>Oxford Electrical Group</span><span>Project manager</span></div><div style="border-bottom:1px solid var(--ink);height:44px"></div><div class="row"><span>Name · signature · date</span></div></div></div></div></div>`;
+};
+const PAYCOL = { item: 'item', desc: 'description', sum: 'contract sum', pct: '% to date', prevPct: 'previous %', prev: 'previously approved', thisPct: 'this claim %', this: 'this claim', todate: 'claimed to date' };
+async function importPay(file){
+  msg('Reading ' + file.name + '…');
+  try { const rows = await readRows(file);
+    const P = payappsFromRows(rows), m = matchPayapps(S, P);
+    S.pay = { file: file.name, at: new Date().toISOString(), cols: P.cols, matched: m.matched, appLines: m.appLines, how: m.how, extra: m.extra };
+    save(); msg(`Payapps claim read: ${m.matched} of ${m.appLines} lines matched${m.extra.length ? `, ${m.extra.length} Payapps line${m.extra.length > 1 ? 's' : ''} not in the app` : ''}.`); if (tab !== 'paycheck') location.hash = 'paycheck'; else render();
+  } catch (e) { msg(e.message || 'Could not read that file.'); }
+}
+function clearPay(){ S.claim.secs.forEach(s => s.lines.forEach(l => { delete l.pay; })); S.claim.av.forEach(l => { delete l.pay; }); S.pay = null; }
+
 // ---------------- render ----------------
 function render(){
   $('rail').innerHTML = PAGES.map(([g, L]) => `<h4>${g}</h4>` + L.map(([k, n]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${n}${k === 'schedule' && R && R.flags.length ? `<span class="cnt" title="Lines to check">${R.flags.length}</span>` : ''}</a>`).join('')).join('');
@@ -812,10 +1018,11 @@ function render(){
   R = calc(S);
   if (autoClaim()) { R = calc(S); save(); }
   $('rail').querySelector('a[href="#schedule"]').innerHTML = 'Claim schedule' + (R.flags.length ? `<span class="cnt" title="Lines to check">${R.flags.length}</span>` : '');
+  { const n = R.pay.differ + R.pay.missing + R.pay.extraMoved; $('rail').querySelector('a[href="#paycheck"]').innerHTML = 'App vs Payapps' + (R.pay.n && n ? `<span class="cnt" title="Lines that differ from Payapps">${n}</span>` : ''); }
   $('sub').textContent = `${S.meta.project || 'Project'} · Claim ${S.meta.claimNo || ''}${S.meta.claimDate ? ' · ' + dmy(S.meta.claimDate) : ''} · This claim ${money2(R.this)}`;
-  const a = document.activeElement, ap = a && a.dataset && a.dataset.p, selS = a && a.selectionStart;
+  const a = document.activeElement, ap = a && a.dataset && (a.dataset.p || a.dataset.pay), apAttr = a && a.dataset && a.dataset.p ? 'data-p' : 'data-pay', selS = a && a.selectionStart;
   $('view').innerHTML = (V[tab] || V.overview)();
-  if (ap) { const n = document.querySelector(`#view [data-p="${CSS.escape(ap)}"]`); if (n) { n.focus({preventScroll:true}); try { if (selS != null) n.setSelectionRange(selS, selS); } catch (e) {} } }
+  if (ap) { const n = document.querySelector(`#view [${apAttr}="${CSS.escape(ap)}"]`); if (n) { n.focus({preventScroll:true}); try { if (selS != null) n.setSelectionRange(selS, selS); } catch (e) {} } }
   const fig = $('fig'); ro.disconnect(); if (fig) { ro.observe(fig); draw(); }
 }
 // Claim % follows Done on site % unless the claim % has been typed on that line this claim
@@ -834,7 +1041,8 @@ addEventListener('hashchange', go);
 function readField(el){ const t = el.dataset.t; if (t === 'bool') return el.checked; if (t === 'text' || t === 'date' || t === 'month' || t === 'day') return el.value; const n = parseFloat(el.value); const v = isFinite(n) ? n : 0; return t === 'pct' ? v / 100 : v; }
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.type === 'file') { const fl = el.files[0]; el.value = ''; if (!fl) return; if (el.id === 'fJson' || el.classList.contains('fJson')) return openBackup(fl); if (el.classList.contains('fWork')) return importWork(fl); if (el.classList.contains('fClaim')) return importClaim(fl); return; }
+  if (el.type === 'file') { const fl = el.files[0]; el.value = ''; if (!fl) return; if (el.id === 'fJson' || el.classList.contains('fJson')) return openBackup(fl); if (el.classList.contains('fWork')) return importWork(fl); if (el.classList.contains('fClaim')) return importClaim(fl); if (el.classList.contains('fPay')) return importPay(fl); return; }
+  if (el.dataset.pay) { const base = el.dataset.pay, t = el.value.trim(), n = parseFloat(t); if (t === '' || !isFinite(n)) setP(base + '.pay', null); else setP(base + '.pay', {pct: Math.max(0, Math.round(n * 10000) / 10000), src: 'typed'}); save(); setTimeout(render, 0); return; }
   if (el.id === 'schB') { schB = el.value; render(); return; }
   if (el.id === 'tradeSel') { trade = el.value; render(); return; }
   if (el.id === 'pmSel') { S.w.pm.current = +el.value; save(); render(); return; }
@@ -868,6 +1076,9 @@ document.addEventListener('click', e => {
   else if (act === 'openall') { R.bySec.filter(s => svB === 'all' || secGroup(s.p) === svB).forEach(s => openSec.add(s.si)); st.set('pc3-open', [...openSec]); render(); }
   else if (act === 'closeall') { openSec.clear(); st.set('pc3-open', []); render(); }
   else if (act === 'svB') { svB = b.dataset.k; render(); }
+  else if (act === 'payOnly') { payOnly = b.dataset.k; render(); }
+  else if (act === 'printpay') { try { window.print(); } catch (er) {} }
+  else if (act === 'payclear') { if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Clear all Payapps figures?'; b.style.color = 'var(--badI)'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Clear Payapps figures'; b.style.color = ''; } }, 3000); return; } clearPay(); save(); msg('Payapps figures cleared.'); render(); }
   else if (act === 'repmode') { internal = b.dataset.k === 'internal'; st.set('pc3-internal', internal); render(); }
   else if (act === 'svOnly') { svOnly = b.dataset.k; render(); }
   else if (act === 'opensec') { e.preventDefault(); openSecFor([+b.dataset.si]); }
@@ -896,6 +1107,7 @@ function approve(){
   S.claim.hist.push({no:'PC' + S.meta.claimNo, date:S.meta.claimDate || '', submitted:R.this, approved:amt, ret:+S.meta.retention || 0, status:'Approved', approvedAt:S.meta.approveDate || ''});
   S.claim.secs.forEach(s => s.lines.forEach(l => { l.prev = r2((+l.sum || 0) * (+l.pct || 0) / 100); l.note = ''; l.pctSet = false; }));
   S.claim.av.forEach(l => { l.prev = r2((+l.sum || 0) * (+l.pct || 0) / 100); });
+  clearPay();
   S.meta.claimNo = String((+S.meta.claimNo || 0) + 1); S.meta.claimDate = ''; S.meta.approveAmt = ''; S.meta.approveDate = '';
   save(); msg('Approval recorded. Claim ' + S.meta.claimNo + ' started.'); render();
 }
@@ -921,13 +1133,19 @@ async function importWork(file){
     w.corridors = old.corridors || w.corridors; S.w = w; save(); msg('Workings updated from ' + file.name + '.'); render();
   } catch (e) { msg(e.message || 'Could not read that file.'); }
 }
+// rows of the first sheet of an Excel file, or of a CSV file
+async function readRows(file){
+  if (/\.csv$/i.test(file.name)) return (await file.text()).replace(/^\uFEFF/, '').split(/\r?\n/).map(l => { const o = []; let c = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (ch === '"') { if (q && l[i + 1] === '"') { c += '"'; i++; } else q = !q; } else if (ch === ',' && !q) { o.push(c); c = ''; } else c += ch; } o.push(c); return o; });
+  await loadLib(); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.worksheets.find(w => w.state !== 'hidden' && w.actualRowCount) || wb.worksheets[0]; const rows = [];
+  ws.eachRow({includeEmpty:true}, r => { const o = []; r.eachCell({includeEmpty:true}, (c, i) => { let v = c.value; if (v && typeof v === 'object') v = v instanceof Date ? v.toISOString().slice(0, 10) : 'result' in v ? v.result : v.text || (v.richText ? v.richText.map(t => t.text).join('') : ''); o[i - 1] = v; }); rows.push(o); });
+  return rows;
+}
 async function importClaim(file){
   if (S && S.claim && S.claim.secs.length && !confirmOnce('claim')) return;
   msg('Reading ' + file.name + '…');
-  try { let rows;
-    if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(l => { const o = []; let c = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { o.push(c); c = ''; } else c += ch; } o.push(c); return o; });
-    else { await loadLib(); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer()); const ws = wb.worksheets[0]; rows = []; ws.eachRow({includeEmpty:true}, r => { const o = []; r.eachCell({includeEmpty:true}, (c, i) => { let v = c.value; if (v && typeof v === 'object') v = 'result' in v ? v.result : v.text || (v.richText ? v.richText.map(t => t.text).join('') : ''); o[i - 1] = v; }); rows.push(o); }); }
-    const secs = claimFromRows(rows); if (!S) S = blankState(); S.claim.secs = secs; save(); msg(`Imported ${secs.reduce((a, s) => a + s.lines.length, 0)} lines in ${secs.length} sections.`); render();
+  try { const rows = await readRows(file);
+    const secs = claimFromRows(rows); if (!S) S = blankState(); S.claim.secs = secs; S.pay = null; S.claim.av.forEach(l => { delete l.pay; }); save(); msg(`Imported ${secs.reduce((a, s) => a + s.lines.length, 0)} lines in ${secs.length} sections.`); render();
   } catch (e) { msg(e.message || 'Could not read that file.'); }
 }
 async function exportXlsx(){
@@ -937,6 +1155,7 @@ async function exportXlsx(){
     sheet('Claim summary', ['', 'Amount'], [['Project', S.meta.project], ['Claim', S.meta.claimNo], ['Claim date', S.meta.claimDate], ['Contract works', R.contract], ['Approved variations', R.variations], ['Revised contract', R.revised], ['Claimed to date', R.claimed], ['Less previously approved', R.prev], ['This claim (ex GST)', R.this], ['Retention ' + R.retPct + '%', -R.ret], ['This claim less retention', R.net]], [30, 18]);
     sheet('Claim schedule', ['Section', 'Item', 'Description', 'Contract sum', 'Previously approved', 'Claimed % to date', 'Claimed to date', 'This claim', 'Workings %', 'Workings', 'Note'], R.lines.map(x => [x.secName, x.line.id, x.line.desc, x.sum, x.prev, x.pct, x.claimed, x.this, x.work ? x.work.pctR : '', x.work ? x.work.how : '', x.line.note || '']), [34, 9, 46, 14, 14, 10, 14, 13, 10, 44, 40]);
     sheet('Variations', ['Ref', 'Description', 'Sum', 'Claimed %', 'Previously approved', 'This claim'], R.av.map(x => [x.line.id, x.line.desc, x.line.sum, x.line.pct, x.prev, x.this]), [10, 46, 14, 10, 14, 14]);
+    if (R.pay.n) sheet('App vs Payapps', ['Section', 'Item', 'Description', 'Contract sum', 'App %', 'Payapps %', 'This claim - app', 'This claim - Payapps', 'Difference', 'Result'], payItems().map(it => [it.grp, it.id, it.desc, it.x.sum, it.x.pct, it.x.pay ? it.x.pay.pct : '', it.x.this, it.x.pay ? it.x.pay.this : '', it.x.pay ? r2(it.x.pay.this - it.x.this) : '', PAYST[it.x.cmp.st][1] + (it.x.cmp.why.length ? ': ' + it.x.cmp.why.join(', ') : '')]).concat(((S.pay && S.pay.extra) || []).map(e => { const v = payOf({ pay: e }, +e.sum || 0, +e.prev || 0); return [e.sec || 'In Payapps only', e.id, e.desc, e.sum, v ? v.pct : '', '', '', v ? v.this : '', '', 'Not in the app']; })), [30, 9, 46, 14, 9, 10, 14, 14, 12, 34]);
     sheet('Claim history', ['Claim', 'Date', 'Submitted', 'Approved', 'Retention %'], S.claim.hist.map(h => [h.no, h.date, h.submitted, h.approved, h.ret]));
     sheet('Apartments', ['Building', 'Unit', ...STAGES.map(s => s[1])], TOWERS.flatMap(t => (S.w.apartments[t.id] || []).map(u => [t.id, u.unit, ...STAGES.map(s => u[s[0]] ? 'Yes' : '')])));
     sheet('Switchboards', ['Group', 'Name', 'Location', 'Delivered', 'Installed on wall'], S.w.switchboards.flatMap(g => g.rows.map(r => [g.title, r.name, r.location, r.delivered, r.installed])));

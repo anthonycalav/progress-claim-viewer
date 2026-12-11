@@ -180,6 +180,125 @@ function workingsFromWorkbook(wb) {
   return w;
 }
 
+// ---------- the claim as entered in Payapps (Excel / CSV export) ----------
+// Reads item, description, contract sum and whichever of % complete, previously
+// approved, claimed to date and this claim the export has (as % or $).
+function payappsFromRows(rows) {
+  const norm = t => String(t == null ? '' : t).toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const isPct = h => /%|percent|\bpct\b/.test(h);
+  const isPrev = h => /\bprev|previous|last claim|prior/.test(h);
+  const isThis = h => /this (claim|period|month)|current (claim|period)|claimed this|^this$|^period$/.test(h);
+  const isToDate = h => /to date|cumulative|total claimed|claimed|complete|completed|progress/.test(h);
+  function field(h) {
+    if (!h) return null;
+    if (/retention|gst|incl|variance|balance|remaining|to complete|to finish|budget remaining/.test(h)) return null;
+    if (/approv|certif|assess/.test(h) && !isPrev(h)) return null;
+    if (isPct(h)) return isPrev(h) ? 'prevPct' : isThis(h) ? 'thisPct' : 'pct';
+    if (/^(item|item\s*no\.?|item\s*#|item\s*number|no\.?|#|line|line\s*no\.?|code|ref|reference)$/.test(h)) return 'item';
+    if (/desc|scope|^works?$|^details?$|^trade$|^item description/.test(h)) return 'desc';
+    if (isPrev(h)) return 'prev';
+    if (isThis(h)) return 'this';
+    if (/contract\s*(sum|value|amount|price)|scheduled value|^value$|^amount$|^price$|^sum$|^total(\s*value)?$|^contract$|^budget$|^original/.test(h)) return 'sum';
+    if (isToDate(h)) return 'todate';
+    return null;
+  }
+  let hi = -1, map = null;
+  for (let r = 0; r < Math.min(rows.length, 25) && hi < 0; r++) {
+    const above = rows[r - 1] || [];
+    const M = {}, used = new Set();
+    let last = '';
+    (rows[r] || []).forEach((c, ci) => {
+      let h = norm(c);
+      const up = norm(above[ci]); if (up) last = up;
+      // two-row headings: "Previous" over "%" and "$"
+      if (h && (/^(%|\$|amount|value|percent|pct)$/.test(h)) && last) h = last + ' ' + h;
+      const f = field(h);
+      if (f && !used.has(f)) { M[ci] = { f, h: String(c).trim() + (h !== norm(c) ? ' (' + last + ')' : '') }; used.add(f); }
+    });
+    if (used.has('desc') && used.has('sum') && (used.has('pct') || used.has('todate') || used.has('this') || used.has('thisPct'))) { hi = r; map = M; }
+  }
+  if (!map) throw new Error('Could not find the Description, Contract sum and claimed columns in the Payapps file.');
+  const money = v => { const t = String(v == null ? '' : v).replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1'); return t === '' || isNaN(+t) ? null : +t; };
+  const body = rows.slice(hi + 1);
+  const pcols = Object.entries(map).filter(([, m]) => /pct|Pct/.test(m.f)).map(([c]) => +c);
+  const frac = {};
+  for (const c of pcols) frac[c] = body.every(r => { const v = r[c]; return v == null || v === '' || /%/.test(String(v)) || (+v >= 0 && +v <= 1); }) && body.some(r => r[c] != null && r[c] !== '' && !/%/.test(String(r[c])));
+  const pctOf = (v, c) => { if (v == null || v === '') return null; const t = String(v).replace(/[%\s]/g, ''); if (t === '' || isNaN(+t)) return null; let p = +t; if (frac[c] && !/%/.test(String(v))) p *= 100; return Math.round(p * 10000) / 10000; };
+  const lines = []; let sec = '';
+  for (const r of body) {
+    const o = {}; for (const [c, m] of Object.entries(map)) o[m.f] = /pct|Pct/.test(m.f) ? pctOf(r[+c], +c) : r[+c];
+    const desc = String(o.desc == null ? '' : o.desc).trim(), sum = money(o.sum), item = String(o.item == null ? '' : o.item).trim();
+    if (/^\s*(sub\s*)?total\b|grand total|contract (works )?total|^totals?$/i.test(desc + ' ' + item) || /^(sub\s*)?total/i.test(item)) continue;
+    if (sum == null) { if (desc || item) sec = [item, desc].filter(Boolean).join(' '); continue; }
+    const L = { id: item, desc, sec, sum: r2(sum) };
+    if (o.pct != null) L.pct = o.pct;
+    if (money(o.prev) != null) L.prev = r2(money(o.prev));
+    else if (o.prevPct != null) L.prev = r2(sum * o.prevPct / 100);
+    if (money(o.todate) != null) L.todate = r2(money(o.todate));
+    if (money(o.this) != null) L.this = r2(money(o.this));
+    else if (o.thisPct != null) L.this = r2(sum * o.thisPct / 100);
+    if (L.pct == null && o.prevPct != null && o.thisPct != null) L.pct = Math.round((o.prevPct + o.thisPct) * 10000) / 10000;
+    if (L.pct == null && L.todate == null && L.this == null) continue;
+    lines.push(L);
+  }
+  if (!lines.length) throw new Error('No claim lines with amounts were found in the Payapps file.');
+  return { lines, cols: Object.values(map).map(m => ({ field: m.f, heading: m.h })) };
+}
+
+// Puts the Payapps figures against the app's claim lines (and approved variations).
+// Matches on item number, then on description and contract sum, then on description within the section.
+function matchPayapps(S, P) {
+  const nid = s => String(s == null ? '' : s).trim().toUpperCase().replace(/^(ITEM|NO\.?)\s*/, '').split(/[.\-\s/]+/).filter(Boolean).map(p => /^\d+$/.test(p) ? String(+p) : p).join('.');
+  const nd = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const app = [];
+  S.claim.secs.forEach(s => s.lines.forEach(l => app.push({ l, sec: s.name })));
+  S.claim.av.forEach(l => app.push({ l, sec: 'Approved variations' }));
+  app.forEach(a => { delete a.l.pay; });
+  const pay = P.lines.map((p, i) => ({ p, i, used: false }));
+  const take = (a, b, how) => { b.used = true; a.done = true; const p = b.p; a.l.pay = { src: 'import', how, ref: p.id, pdesc: p.desc, sum: p.sum, ...(p.pct != null ? { pct: p.pct } : {}), ...(p.prev != null ? { prev: p.prev } : {}), ...(p.todate != null ? { todate: p.todate } : {}), ...(p.this != null ? { this: p.this } : {}) }; };
+  const count = (arr, k) => arr.reduce((m, x) => { const v = k(x); if (v) m[v] = (m[v] || 0) + 1; return m; }, {});
+  const passes = [
+    ['item', a => nid(a.l.id), b => nid(b.p.id)],
+    ['description and contract sum', a => nd(a.l.desc) + '|' + r2(a.l.sum), b => nd(b.p.desc) + '|' + r2(b.p.sum)],
+    ['description in section', a => nd(a.sec) + '|' + nd(a.l.desc), b => nd(b.p.sec) + '|' + nd(b.p.desc)]
+  ];
+  const how = {};
+  for (const [name, ka, kb] of passes) {
+    const A = app.filter(a => !a.done), B = pay.filter(b => !b.used);
+    const ca = count(A, ka), cb = count(B, kb);
+    const byKey = {}; B.forEach(b => { const k = kb(b); if (k && cb[k] === 1) byKey[k] = b; });
+    for (const a of A) { const k = ka(a); if (!k || k === '|' || ca[k] !== 1 || !byKey[k]) continue; take(a, byKey[k], name); how[name] = (how[name] || 0) + 1; }
+  }
+  // an item number match whose description is quite different is noted, not trusted silently
+  app.forEach(a => { if (a.l.pay && a.l.pay.how === 'item' && nd(a.l.pay.pdesc) && nd(a.l.desc) && nd(a.l.pay.pdesc) !== nd(a.l.desc)) a.l.pay.descDiff = true; });
+  return { matched: app.filter(a => a.done).length, appLines: app.length, how, extra: pay.filter(b => !b.used).map(b => b.p) };
+}
+
+// Payapps figures for one line, with anything the export left out filled in from the app line
+function payOf(l, sum, prev) {
+  const p = l && l.pay; if (!p) return null;
+  const has = v => v != null && v !== '' && isFinite(+v);
+  if (!has(p.pct) && !has(p.todate) && !has(p.this)) return null;
+  const s = has(p.sum) ? r2(p.sum) : sum, pv = has(p.prev) ? r2(p.prev) : prev;
+  const todate = has(p.todate) ? r2(p.todate) : has(p.pct) ? r2(s * +p.pct / 100) : r2(pv + +p.this);
+  const pct = has(p.pct) ? Math.round(+p.pct * 10000) / 10000 : (s ? Math.round(todate / s * 1000000) / 10000 : 0);
+  const th = has(p.this) ? r2(p.this) : r2(todate - pv);
+  return { sum: s, prev: pv, pct, todate, this: th, src: p.src || 'typed', how: p.how || '', ref: p.ref || '', descDiff: !!p.descDiff, pdesc: p.pdesc || '' };
+}
+// How the app line and the Payapps line compare
+function payCompare(app, P) {
+  if (!P) return { st: Math.abs(app.this) >= 0.005 ? 'missing' : 'none', why: [] };
+  const d = { sum: r2(P.sum - app.sum), prev: r2(P.prev - app.prev), pct: Math.round((P.pct - app.pct) * 100) / 100, todate: r2(P.todate - app.claimed), this: r2(P.this - app.this) };
+  const why = [];
+  if (Math.abs(d.sum) >= 0.01) why.push('Contract sum');
+  if (Math.abs(d.prev) >= 0.01) why.push('Previously approved');
+  if (Math.abs(d.pct) >= 0.005) why.push('% complete');
+  let st = 'agree';
+  if (why.length || Math.abs(d.this) > 0.05) { st = 'differ'; if (!why.length) why.push(Math.abs(P.pct - app.pct) >= 0.0001 ? '% complete (past 2 decimal places)' : 'This claim amount'); }
+  else if (Math.abs(d.this) >= 0.005 || Math.abs(d.todate) >= 0.005) st = 'cents';
+  return { st, why, d };
+}
+
 // ---------- calculations ----------
 function calc(S) {
   const R = { lines: [], bySec: [], levels: {}, flags: [] };
@@ -252,6 +371,7 @@ function calc(S) {
       if (num(l.pct) > 100) flag = 'over100'; else if (th < -0.005) flag = 'neg'; else if (done != null && num(l.pct) > done + 0.005) flag = 'over';
       const doneEff = done == null ? num(l.pct) : done, doneVal = r2(num(l.sum) * doneEff / 100);
       const x = { si, li, sec: p, secName: sec.name, line: l, trade: tradeOf(l.desc), sum: num(l.sum), claimed, prev, this: th, pct: num(l.pct), prevPct: num(l.sum) ? prev / num(l.sum) * 100 : 0, work: wk, flag, done, doneEff, doneVal, held: Math.max(0, r2(doneVal - claimed)) };
+      x.pay = payOf(l, x.sum, prev); x.cmp = payCompare(x, x.pay);
       R.lines.push(x); if (flag) R.flags.push(x);
       T.sum += x.sum; T.claimed += claimed; T.prev += prev; T.this += th;
       const key = (p.bld || '') + '|' + p.lv; const L = R.levels[key] || (R.levels[key] = { bld: p.bld, lv: p.lv, sum: 0, claimed: 0, prev: 0, this: 0, trades: {} });
@@ -261,11 +381,25 @@ function calc(S) {
     R.bySec.push({ si, name: sec.name, p, ...T });
     cs += T.sum; cd += T.claimed; pv += T.prev;
   });
-  const av = S.claim.av.map(l => { const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev); return { line: l, claimed, prev, this: r2(claimed - prev) }; });
+  const av = S.claim.av.map((l, i) => { const claimed = r2(num(l.sum) * num(l.pct) / 100), prev = r2(l.prev); const x = { i, line: l, sum: num(l.sum), pct: num(l.pct), claimed, prev, this: r2(claimed - prev) }; x.pay = payOf(l, x.sum, prev); x.cmp = payCompare(x, x.pay); return x; });
   const avSum = S.claim.av.reduce((a, l) => a + num(l.sum), 0), avClaimed = av.reduce((a, x) => a + x.claimed, 0), avPrev = av.reduce((a, x) => a + x.prev, 0);
   R.av = av;
   R.contract = r2(cs); R.variations = r2(avSum); R.revised = r2(cs + avSum);
   R.claimed = r2(cd + avClaimed); R.prev = r2(pv + avPrev); R.this = r2(R.claimed - R.prev);
+  // the claim in Payapps against the claim in the app
+  const all = [...R.lines, ...av], extra = (S.pay && S.pay.extra) || [];
+  const P = { n: all.filter(x => x.pay).length, of: all.length, agree: 0, cents: 0, differ: 0, missing: 0, none: 0, extra: extra.length, extraMoved: 0 };
+  all.forEach(x => { P[x.cmp.st]++; });
+  const exThis = extra.reduce((a, e) => { const v = payOf({ pay: e }, num(e.sum), num(e.prev)); if (v && Math.abs(v.this) >= 0.005) P.extraMoved++; return a + (v ? v.this : 0); }, 0);
+  const exTo = extra.reduce((a, e) => { const v = payOf({ pay: e }, num(e.sum), num(e.prev)); return a + (v ? v.todate : 0); }, 0);
+  const pget = (x, k, appK) => x.pay ? x.pay[k] : x[appK];
+  P.sum = r2(all.reduce((a, x) => a + pget(x, 'sum', 'sum'), 0) + extra.reduce((a, e) => a + num(e.sum), 0));
+  P.prev = r2(all.reduce((a, x) => a + pget(x, 'prev', 'prev'), 0) + extra.reduce((a, e) => a + num(e.prev), 0));
+  P.claimed = r2(all.reduce((a, x) => a + pget(x, 'todate', 'claimed'), 0) + exTo);
+  P.this = r2(all.reduce((a, x) => a + (x.pay ? x.pay.this : 0), 0) + exThis);
+  P.appThis = R.this; P.diff = r2(P.this - R.this);
+  P.ok = P.n > 0 && !P.differ && !P.missing && !P.extraMoved && Math.abs(P.diff) <= 0.05;
+  R.pay = P;
   R.retPct = num(S.meta.retention);
   R.ret = r2(R.this * R.retPct / 100); R.net = r2(R.this - R.ret);
   R.histApproved = r2(S.claim.hist.reduce((a, h) => a + num(h.approved), 0));
@@ -276,4 +410,4 @@ function calc(S) {
 }
 function pcTxt(f) { return (Math.round((+f || 0) * 10000) / 100) + '%'; }
 
-if (typeof module !== 'undefined') module.exports = { TOWERS, BASE, ZONES, LL_LEVELS, STAGES, TRADES, tradeOf, parseSec, unitLevel, lvName, blankState, blankWorkings, claimFromBreakup, claimFromRows, workingsFromWorkbook, calc, r2, num };
+if (typeof module !== 'undefined') module.exports = { TOWERS, BASE, ZONES, LL_LEVELS, STAGES, TRADES, tradeOf, parseSec, unitLevel, lvName, blankState, blankWorkings, claimFromBreakup, claimFromRows, payappsFromRows, matchPayapps, payOf, payCompare, workingsFromWorkbook, calc, r2, num };
